@@ -299,13 +299,19 @@ class WireGuard(private val context: Context) {
     var watching = false
         private set
 
-    fun watchNetwork(origin: () -> String?, changed: (Boolean) -> Unit): () -> Unit {
+    /** [register] stands in for the system's in a test: the callback it is given is called by hand there. */
+    fun watchNetwork(origin: () -> String?, register: ((ConnectivityManager.NetworkCallback) -> Unit)? = null, changed: (Boolean) -> Unit): () -> Unit {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         var last: Network? = null
         var validated = false
+        // Stopped: nothing decided any more. The system calls back on a thread of its own, so a
+        // network seen just as the watch stopped still planned its decisions after it, and the
+        // one 5 s later took the tunnel down in the middle of a connection.
+        val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
         // Out of sight and down (the battery rule): a network change does not bring it up again.
-        val again = Runnable { if (configured && decideOnNetworkChange(inSight(), active)) decide(origin(), changed) }
+        val again = Runnable { if (!stopped.get() && configured && decideOnNetworkChange(inSight(), active)) decide(origin(), changed) }
         fun soon() {
+            if (stopped.get()) return
             main.removeCallbacks(again)
             main.post(again)
             main.postDelayed(again, 5_000)
@@ -329,8 +335,9 @@ class WireGuard(private val context: Context) {
         }
         // Needs ACCESS_NETWORK_STATE: without it this failed without a word
         // and a change of network went unnoticed.
-        watching = runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess
+        watching = runCatching { register?.invoke(cb) ?: cm.registerDefaultNetworkCallback(cb) }.isSuccess
         return {
+            stopped.set(true)
             main.removeCallbacks(again)
             runCatching { cm.unregisterNetworkCallback(cb) }
             watching = false

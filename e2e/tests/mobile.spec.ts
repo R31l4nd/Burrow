@@ -1792,8 +1792,12 @@ test('suggestions coming and going on a phone do not move the terminal: their ro
   const rows = page.locator('[data-testid=terminal] .xterm-rows');
   await expect(rows).toContainText('$');
   const box = () => page.getByTestId('terminal').evaluate((t) => Math.round(t.getBoundingClientRect().height));
-  // Nothing typed: the row is there, empty.
+  // The keyboard up (the page shorter by it): typing, so the row is there, empty (report 58d667).
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: size.height - 300 });
   await expect(page.getByTestId('suggestions')).toBeVisible();
+  // Measured once the terminal settled at the keyboard's size (it keeps its rows, after a moment).
+  await expect.poll(async () => { const at = await box(); await page.waitForTimeout(400); return at === (await box()); }).toBe(true);
   const before = await box();
   // Something it knows: suggestions in the same row, the terminal as tall as it was.
   await page.getByTestId('terminal').click();
@@ -1801,5 +1805,29 @@ test('suggestions coming and going on a phone do not move the terminal: their ro
   await expect(page.getByTestId('suggestions').getByRole('option').first()).toBeVisible({ timeout: 10_000 });
   expect(await box()).toBe(before);
   await page.keyboard.press('Control+U');
+  await page.setViewportSize(size);
+  await page.evaluate((id) => fetch(`/api/terminal/sessions/${id}`, { method: 'DELETE' }), s.id);
+});
+
+test("the keyboard down on a phone: no empty row of suggestions under the terminal, its room is the terminal's (report 58d667)", async ({ page }) => {
+  await signIn(page);
+  const hostId = await page.evaluate(async () => ((await (await fetch('/api/hosts')).json()) as { id: number; name: string }[]).find((h) => h.name === 'test-sshd')!.id);
+  const s = await page.evaluate((id) => fetch('/api/terminal/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostId: id, tmux: 'never' }) }).then((r) => r.json() as Promise<{ id: string }>), hostId);
+  // The inner screen of a foldable, as reported.
+  await page.setViewportSize({ width: 698, height: 698 });
+  await page.goto(`/#/term/${s.id}`);
+  await expect(page.locator('[data-testid=terminal] .xterm-rows')).toContainText('$');
+  // Nothing to type with, so nothing suggested: the row kept its room for nothing, empty under
+  // the terminal.
+  await expect(page.getByTestId('suggestions')).toHaveCount(0);
+  // The terminal reaches down to the text box.
+  const gap = await page.evaluate(() => {
+    const term = document.querySelector('[data-testid=terminal]')!.getBoundingClientRect();
+    // What comes next: the text box, or the keys when it is off.
+    const next = [document.querySelector('[data-testid=compose]')?.closest('form'), document.querySelector('.keybar')].filter((e): e is HTMLElement => !!e && e.getClientRects().length > 0);
+    return next.length ? Math.round(Math.min(...next.map((e) => e.getBoundingClientRect().top)) - term.bottom) : null;
+  });
+  expect(gap).not.toBeNull();
+  expect(gap!).toBeLessThan(12);
   await page.evaluate((id) => fetch(`/api/terminal/sessions/${id}`, { method: 'DELETE' }), s.id);
 });

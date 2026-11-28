@@ -1,7 +1,7 @@
 import { expect, test, type Page, type WebSocketRoute } from './fixtures.js';
 import { sayYes } from './confirm.js';
 import { lookAt, SOME_PASSES } from './checks.js';
-import { signIn } from './passkey.js';
+import { signIn, stepUpAgain } from './passkey.js';
 
 // Phase 8, the criterion: change a compose file, look at the diff, deploy it
 // with live output; an outdated image is reported and (on a test stack)
@@ -38,7 +38,7 @@ test('edit a compose file, review the diff, deploy; an outdated image updated au
   const opSocket = new Promise<WebSocketRoute>((resolve) => void page.routeWebSocket(/\/api\/docker\/ops\/stand-in\/ws/, (ws) => resolve(ws)));
   // The container page's update that fails: a stand-in that ends with exit code 1.
   await page.routeWebSocket(/\/api\/docker\/ops\/stand-in-failed\/ws/, (ws) => ws.send(JSON.stringify({ t: 'exit', code: 1 })));
-  await signIn(page);
+  const key = await signIn(page);
   // The same Docker as the containers test: one host for it, as two hosts on one Docker would each report the update.
   const hosts = await api<{ id: number; address: string }[]>(page, 'GET', '/api/hosts');
   const h =
@@ -432,6 +432,9 @@ test('edit a compose file, review the diff, deploy; an outdated image updated au
   await page.reload();
   await expect(page.getByTestId('updates-count')).toHaveText('1', { timeout: 30_000 });
 
+  // A fresh confirmation half way: the whole test takes 11 to 14 minutes, the one from signing in
+  // lasts 15, and on a busy machine the last steps were refused (step_up_required, 2026-11-28).
+  await stepUpAgain(page, key);
   // The container's own page updates it right there (reported: it only led
   // to the stack). The pill first, with the update refused by the host: said so.
   const version = async () => (await sh(`docker inspect --format '{{index .Config.Labels "burrowtest.version"}}' ${PROJECT}-app-1`)).trim();

@@ -6,6 +6,22 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [2.30.2] - 2026-11-28
+
+### Changed
+
+- On a phone the row of suggestions under the terminal keeps its room only while the keyboard is up: with the keyboard down nothing can be typed or suggested, and the empty row took the terminal's room (report 58d667).
+
+### Fixed
+
+- The loading message and other words straight in a list (the comparison's files, nothing found) stand as far in as the list's rows, not against its border (report 1dc0cb).
+- The Android app's WireGuard: a network watch that had just stopped could still decide once more a moment later and take the tunnel down in the middle of a connection.
+
+### Verified
+
+- Each fix's test seen failing on the code before it, then passing; the gate, the Android app's test on an emulator, and a fresh install.
+- Four tests that failed now and then made steady: the AI's analyses beside the reports (two address changes taken as one), the Android app's long-press on its icon, its WireGuard after quick network changes (the app's own fault above), and the long test of a stack's deploy and updates, confirmed again half way (on a busy machine it ran past the fifteen minutes a confirmation lasts).
+
 ## [2.30.1] - 2026-11-27
 
 2.30.0 as it was meant to go out: its tag stopped in CI's gate before anything was published (no images, no GitHub release, no app). A test of the comparison's colours read the light comparison as it went away, on a runner slower than here; it now starts each colour on a fresh page. Nothing else changed.

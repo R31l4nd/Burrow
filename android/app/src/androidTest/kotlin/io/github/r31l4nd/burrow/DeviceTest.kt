@@ -572,18 +572,24 @@ class DeviceTest : WebTestBase() {
     fun t7_longPressOnTheIconOffersTheDirectRoute() {
         // As a person does it: home screen, all apps, long-press Burrow.
         // The launcher's app list, opened by a swipe up; the launcher does not always take the first.
+        // The icon pressed once the list stands still, found again there: pressed while the list
+        // still slid up, the long-press fell beside it now and then (2.30.0's full run).
         var icon: androidx.test.uiautomator.UiObject2? = null
+        var shortcut: androidx.test.uiautomator.UiObject2? = null
         for (attempt in 1..3) {
             device.pressHome()
             device.waitForIdle()
             val h = device.displayHeight
             device.swipe(device.displayWidth / 2, h * 4 / 5, device.displayWidth / 2, h / 5, 20)
-            icon = device.wait(Until.findObject(By.text(ctx.getString(R.string.app_name))), 10_000)
-            if (icon != null) break
+            icon = device.wait(Until.findObject(By.text(ctx.getString(R.string.app_name))), 10_000) ?: continue
+            device.waitForIdle()
+            icon = device.findObject(By.text(ctx.getString(R.string.app_name))) ?: continue
+            icon.longClick()
+            shortcut = device.wait(Until.findObject(By.text(ctx.getString(R.string.direct_route))), 5_000)
+            if (shortcut != null) break
+            device.pressBack()
         }
         assertNotNull("Burrow in the app list (in front: ${inFront()})", icon)
-        icon!!.longClick()
-        val shortcut = device.wait(Until.findObject(By.text(ctx.getString(R.string.direct_route))), 5_000)
         screenshot("09a-icon-shortcuts")
         assertNotNull("long-press shows the direct route", shortcut)
         device.pressBack()

@@ -532,6 +532,13 @@ p {
   border-top: 1px solid var(--border);
 }
 
+/* Words straight in a list (loading, nothing found): as far in as its rows' text, not against its
+   border (report 1dc0cb). :where keeps it below a page's own style for them. */
+.list > :where(p:not(.alert)) {
+  margin: 0;
+  padding: 12px 14px;
+}
+
 .list-item {
   display: flex;
   align-items: center;

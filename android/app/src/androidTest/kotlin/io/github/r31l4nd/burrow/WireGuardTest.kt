@@ -322,6 +322,35 @@ class WireGuardTest : WebTestBase() {
         }
     }
 
+    @Test
+    fun w5_aWatchStoppedDecidesNothingMore() {
+        val wg = app.wireguard
+        wg.remove()
+        assertEquals(null, wg.save(conf))
+        wg.viaBurrow = false
+        wg.hosts = setOf("10.99.0.1")
+        val home = InstrumentationRegistry.getArguments().getString("origin")!!
+        try {
+            decide("https://10.99.0.1:9", expectUp = true)
+            // The system calls back on a thread of its own: a network seen just after the watch
+            // stopped still planned its decisions, and the one 5 s later took the tunnel down in
+            // the middle of a connection (w4: "operation aborted", 2026-11-27).
+            var cb: android.net.ConnectivityManager.NetworkCallback? = null
+            var stopWatching: (() -> Unit)? = null
+            instr.runOnMainSync { stopWatching = wg.watchNetwork({ home }, { cb = it }) {} }
+            instr.runOnMainSync { stopWatching!!() }
+            val network = app.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork!!
+            cb!!.onAvailable(network)
+            // Time for the decision it would have made at once (at home: down).
+            Thread.sleep(3_000)
+            instr.waitForIdleSync()
+            assertTrue("still up: the stopped watch decided nothing", wg.active)
+        } finally {
+            wg.stop()
+            wg.remove()
+        }
+    }
+
     private fun decide(origin: String, expectUp: Boolean) {
         val done = CountDownLatch(1)
         var up: Boolean? = null

@@ -1,0 +1,1 @@
+Op een telefoon krijgt de terminal de ruimte eronder terug als het toetsenbord dicht is; de laadmelding in een lijst raakt de rand niet meer; WireGuard verbreekt geen verbinding meer vlak na een netwerkwissel.

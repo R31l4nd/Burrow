@@ -62,10 +62,18 @@ test('files of the same name say their folder; one compared with another open on
   await page.keyboard.press('Control+End');
   await page.keyboard.insertText('# typed\n');
   await tabs.nth(1).click({ button: 'right' });
+  // The workspace's files held a moment: "Loading..." in the list as far in as its rows, not
+  // against its border (report 1dc0cb).
+  const held: (() => void)[] = [];
+  await page.route('**/api/workspace/*/files?*', (r) => void held.push(() => void r.fallback()));
   // Each tab has its tools; the open one's.
   await page.getByRole('dialog', { name: 'docker-compose.yml' }).getByTestId('ws-compare-open').click();
   const dialog = page.getByRole('dialog', { name: 'Compare docker-compose.yml (cmp-hdd/AppData) with...' });
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.found').getByText('Loading...')).toBeVisible();
+  await lookAt(page, 'ws-compare-loading');
+  await page.unroute('**/api/workspace/*/files?*');
+  for (const go of held) go();
   await expect(dialog.getByTestId('compare-tab')).toHaveCount(1);
   await expect(dialog.getByTestId('compare-tab')).toContainText('cmp-data');
   await dialog.getByTestId('compare-tab').click();

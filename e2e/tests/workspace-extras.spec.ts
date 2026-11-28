@@ -301,6 +301,10 @@ test("Reports: the AI's analyses beside the reports, one read, then its logs", a
   await expect(page.getByTestId('analysis-text')).toContainText('Likely cause');
   await page.getByTestId('analysis-logs').click();
   await expect(page).toHaveURL(/#\/logs\?t=/);
+  // On the logs page indeed, its analysis with it gone: the address back to the reports right
+  // after the one to the logs came as one change now and then, the reports with the analysis
+  // open still there, and that covered the tabs (CI 2026-11-27).
+  await expect(page.getByTestId('analysis-text')).toHaveCount(0);
   await page.goto('/#/reports');
   await page.getByTestId('made-reports').click();
   await expect(page.getByTestId('analysis-row')).toHaveCount(0);

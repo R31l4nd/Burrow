@@ -1,0 +1,1 @@
+On a phone the terminal gets the room under it back while the keyboard is down; a list's loading message no longer touches its edge; WireGuard no longer drops a connection just after a network change.
