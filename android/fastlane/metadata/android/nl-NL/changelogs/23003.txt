@@ -1,0 +1,1 @@
+Bestanden leidt niet meer terug naar de compose van een stack in een tabblad dat al open stond van voor de eerdere fix.

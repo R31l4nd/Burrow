@@ -1,0 +1,1 @@
+Files no longer leads back to a stack's compose in a browser tab that was open from before the earlier fix.

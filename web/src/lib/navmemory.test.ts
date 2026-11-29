@@ -33,6 +33,13 @@ describe('each section keeps its place (report d6ea6c)', () => {
     expect(navTarget('files', '/edit/1?p=%2Fhome%2Fdebian%2Fdocker-compose.yml&stack=debian', lastPages())).toBe('/files/1?p=%2Fdata');
     forgetPages();
   });
+
+  it("a place kept before an update that no longer belongs to the section is not gone back to: a tab open from before 2.29.2 led back to the stack's compose still (report ab10c2 opened again)", () => {
+    // Kept as Files' place by 2.29.1, in the tab's own storage, which an update does not clear.
+    const kept = { files: '/edit/1?p=%2Fhome%2Fdebian%2Fdocker-compose.yml&stack=debian' };
+    expect(navTarget('files', '/hosts', kept)).toBe('/files');
+    expect(navTarget('files', kept.files, kept)).toBe('/files');
+  });
 });
 
 describe('the last page of each section, this tab', () => {

@@ -25,7 +25,10 @@ export function navOf(path: string): NavId | null {
 /** Where a section's button leads from the page `here`, given the last page seen in each section. */
 export function navTarget(id: NavId, here: string, last: Partial<Record<NavId, string>>): string {
   if (navOf(here) === id) return `/${id}`;
-  return last[id] ?? `/${id}`;
+  // Only a page that belongs to it now: one kept by an older version, in the tab's own storage
+  // (an update does not clear it), led back to a stack's compose still (report ab10c2 opened again).
+  const kept = last[id];
+  return kept && navOf(kept) === id ? kept : `/${id}`;
 }
 
 const KEY = 'burrow.nav.last';

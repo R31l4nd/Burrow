@@ -6,6 +6,16 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [2.30.3] - 2026-11-29
+
+### Fixed
+
+- A browser tab open from before 2.29.2 no longer leads from Files back to a stack's compose: a place it kept that no longer belongs to the section is not gone back to (report ab10c2 opened again).
+
+### Verified
+
+- The fix's test seen failing on the code before it, then passing; the gate, the Android app's test on an emulator, and a fresh install.
+
 ## [2.30.2] - 2026-11-28
 
 ### Changed
