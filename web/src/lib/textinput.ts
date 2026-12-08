@@ -51,6 +51,10 @@ const NAVIGATION = new Set(['Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft'
  * shell got a control key, not the letter, and the field starts over as after a real Ctrl key.
  */
 export function attachTextInput(root: HTMLElement, textarea: HTMLTextAreaElement, send: (data: string) => boolean | void, paste: (text: string) => void): () => void {
+  // No corrections asked of the keyboard, as the Android app does: xterm sets autocorrect and
+  // spellcheck off; autocomplete off is the one Android's browsers turn into "no suggestions"
+  // (Firefox with FUTO put a correction after the word typed, 2026-12-08).
+  textarea.setAttribute('autocomplete', 'off');
   // What the terminal has been given of the textarea's text.
   let given = textarea.value;
   // A hardware key's character: xterm sends it from its keypress.

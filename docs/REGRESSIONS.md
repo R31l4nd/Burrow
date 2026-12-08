@@ -1008,6 +1008,8 @@ sizes of workspace-sizes.spec.ts.
 | 2026-11-28 report 1dc0cb | "Loading..." in the comparison's list of files against the list's border: words straight in a list had no room of their own, and the tour never showed that list loading | `e2e/tests/workspace-compare.spec.ts :: files of the same name say their folder; one compared with another open one or any of the workspace; a root-only one said, not a failure (report 9d710d)` |
 | 2026-11-28 report 58d667 | On a phone with the keyboard down the empty row of suggestions took the terminal's room, where nothing could be typed or suggested | `e2e/tests/mobile.spec.ts :: the keyboard down on a phone: no empty row of suggestions under the terminal, its room is the terminal's (report 58d667)` |
 | 2026-11-29 report ab10c2 opened again | A browser tab open from before the fix kept the stack's compose as Files' place: Files led back to it still | `web/src/lib/navmemory.test.ts :: a place kept before an update that no longer belongs to the section is not gone back to: a tab open from before 2.29.2 led back to the stack's compose still (report ab10c2 opened again)` |
+| 2026-12-08 conversation | Opened locked and signed out, the app took the fingerprint and did nothing: the lock's prompt and the device key's shared one answer | `android/app/src/androidTest/kotlin/io/github/r31l4nd/burrow/DeviceTest.kt :: t2b_signsInWithTheDeviceKeyWhenLockedToo` |
+| 2026-12-08 conversation | In Firefox with FUTO a keyboard's correction came after the word typed instead of in its place | `web/src/lib/textinput.test.ts :: autocomplete off besides xterm's autocorrect and spellcheck: Firefox with FUTO put a correction after the word typed (2026-12-08); off is what Android's browsers turn into no suggestions` |
 
 ## Retired
 

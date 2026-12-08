@@ -176,6 +176,34 @@ class DeviceTest : WebTestBase() {
         }
     }
 
+    /**
+     * Locked and signed out at once, as the phone is after hours away: the page asked for the
+     * device key while the lock's prompt was up, the two prompts shared one answer, and the
+     * fingerprint was taken with nothing after it, no message (report 2026-12-08). The key's
+     * prompt waits for the lock.
+     */
+    @Test
+    fun t2b_signsInWithTheDeviceKeyWhenLockedToo() {
+        val latch = CountDownLatch(1)
+        instr.runOnMainSync { CookieManager.getInstance().removeAllCookies { latch.countDown() } }
+        latch.await(5, TimeUnit.SECONDS)
+        app.unlocked = false
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val web = main(scenario)
+            // The login page under the cover has asked for the key before the lock is answered.
+            waitJs(web, "document.querySelector('.auth-card')", 45_000)
+            Thread.sleep(3000)
+            assertFalse("still locked", app.unlocked)
+            unlockWithPin()
+            Thread.sleep(2000)
+            enterPin()
+            waitJs(web, "document.querySelector('nav.bottomnav')", 45_000) {
+                Thread.sleep(2000)
+                enterPin()
+            }
+        }
+    }
+
     @Test
     fun t3_uploadsWhatIsSharedToIt() {
         sharedName = "photo-${Random.nextInt(100000)}.jpg"

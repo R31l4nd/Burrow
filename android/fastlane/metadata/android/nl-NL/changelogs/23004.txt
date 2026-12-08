@@ -1,0 +1,1 @@
+Inloggen met de vingerafdruk werkt weer als de app tegelijk op slot en uitgelogd opent: de vingerafdruk gaat niet meer verloren. In de browser op een telefoon vraagt de terminal het toetsenbord om geen correcties.

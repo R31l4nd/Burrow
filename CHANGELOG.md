@@ -6,6 +6,21 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [2.30.4] - 2026-12-08
+
+### Security
+
+- ws 8.23.1 (memory exhaustion through unbounded automatic pong responses, GHSA-37g9-w4hg-h9qr), nodemailer 10.6.5 (address parsing that turned display text into a recipient, GHSA-8c8m-p3m8-cjg8, GHSA-m943-m63m-w62w, GHSA-85x2-q946-cp5h) and fast-uri 3.1.9 and 4.2.4 (URI scheme and host confusion); cross-spawn 7.1.2 in the build tools (Windows-only command injection).
+
+### Fixed
+
+- The terminal's text field asks a phone's keyboard in the browser for no suggestions too (autocomplete off, beside autocorrect and spellcheck off): Firefox with FUTO put a correction after the word typed instead of in its place.
+- The app signs in with the fingerprint again when it opens locked and signed out at once (after hours away): the page asked for the device key while the lock's prompt was up, the two prompts shared one answer, and the fingerprint was taken with nothing after it and no message. The key's prompt now waits for the lock (told in chat, 2026-12-08).
+
+### Verified
+
+- Both fixes' tests seen failing on the code before them, then passing (the lock and sign-in on an emulator with its PIN for the fingerprint); the gate, the Android app's test on an emulator, and a fresh install.
+
 ## [2.30.3] - 2026-11-29
 
 ### Fixed

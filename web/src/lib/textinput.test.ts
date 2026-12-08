@@ -46,9 +46,18 @@ describe('soft keyboard edits', () => {
 
 // The whole path: a stand-in for the hidden textarea (an EventTarget with a
 // value) and for the shell's line, which gets what is sent.
+describe('the field asks the keyboard for no corrections', () => {
+  it("autocomplete off besides xterm's autocorrect and spellcheck: Firefox with FUTO put a correction after the word typed (2026-12-08); off is what Android's browsers turn into no suggestions", () => {
+    const attrs = new Map<string, string>();
+    const ta = Object.assign(new EventTarget(), { value: '', setAttribute: (k: string, v: string) => attrs.set(k, v) }) as unknown as HTMLTextAreaElement;
+    attachTextInput(ta as unknown as HTMLElement, ta, () => {}, () => {})();
+    expect(attrs.get('autocomplete')).toBe('off');
+  });
+});
+
 describe('the keyboard app after a real key', () => {
   function setup(start: string) {
-    const ta = Object.assign(new EventTarget(), { value: start, selectionStart: start.length, selectionEnd: start.length }) as unknown as HTMLTextAreaElement;
+    const ta = Object.assign(new EventTarget(), { value: start, selectionStart: start.length, selectionEnd: start.length, setAttribute: () => {} }) as unknown as HTMLTextAreaElement;
     let line = [...start];
     const send = (bytes: string) => {
       for (const ch of bytes) {
@@ -91,7 +100,7 @@ describe('the keyboard app after a real key', () => {
   });
 
   it("a letter typed with the key bar's Ctrl held: the field starts over, as after a real Ctrl key (review 2026-10-24)", () => {
-    const ta = Object.assign(new EventTarget(), { value: 'echo ', selectionStart: 5, selectionEnd: 5 }) as unknown as HTMLTextAreaElement;
+    const ta = Object.assign(new EventTarget(), { value: 'echo ', selectionStart: 5, selectionEnd: 5, setAttribute: () => {} }) as unknown as HTMLTextAreaElement;
     let ctrl = true;
     const sent: string[] = [];
     // The terminal's own send: a held Ctrl turns the letter into its control code, and says so.

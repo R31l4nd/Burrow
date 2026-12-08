@@ -1,6 +1,6 @@
 {
   "name": "@burrow/server",
-  "version": "2.30.3",
+  "version": "2.30.4",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.131.0",
-    "@burrow/shared": "2.30.3",
+    "@burrow/shared": "2.30.4",
     "@fastify/cookie": "11.1.2",
     "@fastify/rate-limit": "11.2.0",
     "@fastify/static": "10.1.5",
@@ -29,7 +29,7 @@
     "dockerfile-language-server-nodejs": "0.15.0",
     "drizzle-orm": "0.45.3",
     "fastify": "5.12.7",
-    "nodemailer": "10.0.13",
+    "nodemailer": "10.6.5",
     "openid-client": "6.8.8",
     "otplib": "13.5.0",
     "re2js": "2.8.8",
@@ -45,6 +45,6 @@
     "@types/ssh2": "1.15.6",
     "@types/ws": "8.18.2",
     "tsx": "4.23.15",
-    "ws": "8.22.0"
+    "ws": "8.23.1"
   }
 }

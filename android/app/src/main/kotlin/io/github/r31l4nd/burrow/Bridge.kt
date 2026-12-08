@@ -353,16 +353,31 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
             "sign" -> {
                 val message = p.getString("message")
                 require(DeviceMessage.purpose(message, origin) != null) { "not a Burrow sign-in message" }
-                val sig = try {
-                    DeviceKey.signature(prefs)
-                } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
-                    // New fingerprints were enrolled: the key is void by design.
-                    DeviceKey.delete(prefs)
-                    prefs.deviceId = null
-                    null
-                } ?: throw IllegalStateException("no device key; pair again")
-                Biometrics.sign(activity, Uri.parse(origin).host ?: origin, sig, message.toByteArray()) { r ->
-                    answer(r.map { BridgeProtocol.obj("signature" to Base64.encodeToString(it, Base64.NO_WRAP)) })
+                // After the lock's prompt, never beside it: the prompts of one screen share one
+                // answer, and the fingerprint given to the lock went nowhere, the app locked and
+                // the sign-in waiting, with no message (report 2026-12-08). Posted: a new prompt
+                // started from the lock's own answer can be dismissed with it.
+                app.whenUnlocked {
+                    main.post {
+                        val sig = try {
+                            DeviceKey.signature(prefs)
+                        } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
+                            // New fingerprints were enrolled: the key is void by design.
+                            DeviceKey.delete(prefs)
+                            prefs.deviceId = null
+                            null
+                        } catch (e: Exception) {
+                            answer(Result.failure(e))
+                            return@post
+                        }
+                        if (sig == null) {
+                            answer(Result.failure(IllegalStateException("no device key; pair again")))
+                            return@post
+                        }
+                        Biometrics.sign(activity, Uri.parse(origin).host ?: origin, sig, message.toByteArray()) { r ->
+                            answer(r.map { BridgeProtocol.obj("signature" to Base64.encodeToString(it, Base64.NO_WRAP)) })
+                        }
+                    }
                 }
             }
 

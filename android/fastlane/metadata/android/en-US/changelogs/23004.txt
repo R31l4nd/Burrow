@@ -1,0 +1,1 @@
+Signing in with the fingerprint works again when the app opens locked and signed out at once: the fingerprint no longer goes nowhere. In the browser on a phone the terminal asks the keyboard for no corrections.
