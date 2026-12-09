@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => {
   Object.assign(globalThis, { document: { documentElement: { lang: 'en' } } });
 });
-const { attempt, copyText, dropToast, finishStepUp, inBackground, requestStepUp, stepUp, stepUpBecause, toast, toastWhile, toasts, undoCheck } = await import('./ui.svelte.js');
+const { attempt, copyText, dropToast, finishStepUp, inBackground, requestStepUp, stepUp, toast, toastWhile, toasts, undoCheck } = await import('./ui.svelte.js');
 const { ApiFailure } = await import('./api.js');
 
 afterEach(() => {
@@ -71,13 +71,25 @@ describe('the step-up', () => {
     expect(await c).toBe(false);
   });
 
-  it('says why while the work that may need it runs, and no longer after, failed or not', async () => {
-    let seen: string | null = null;
-    expect(await stepUpBecause('The app has a new key.', async () => ((seen = stepUp.why), 7))).toBe(7);
-    expect(seen).toBe('The app has a new key.');
+  it("the reason goes with the request that has it: a press's step-up while the app's key was on its way showed the key's reason (audit 2026-11-23 W9)", async () => {
+    // Asked by a press: no reason but the dialog's own.
+    const a = requestStepUp();
     expect(stepUp.why).toBeNull();
-    await expect(stepUpBecause('x', async () => { throw new Error('no'); })).rejects.toThrow('no');
+    finishStepUp(true);
+    await a;
+    // Asked by the app's key: its reason.
+    const b = requestStepUp('The app has a new key.');
+    expect(stepUp.why).toBe('The app has a new key.');
+    // A press joining that dialog: the key's reason is not its own.
+    const c = requestStepUp();
     expect(stepUp.why).toBeNull();
+    finishStepUp(true);
+    expect([await b, await c]).toEqual([true, true]);
+    // Nothing left for the next one.
+    const d = requestStepUp();
+    expect(stepUp.why).toBeNull();
+    finishStepUp(false);
+    await d;
   });
 });
 

@@ -146,6 +146,30 @@ describe('a log rule', () => {
   });
 });
 
+describe('what the engine keeps per host, rule and alert (audit 2026-11-23 F13)', () => {
+  it('goes with the host, the rule and the time it is for: the maps only grew, a deleted host kept its judge and error counts for good', async () => {
+    const { alertRules, hosts } = await import('../../src/db/schema.js');
+    t.ctx.db.insert(alertRules).values({ name: 'many', kind: 'rate', hostId: null, container: null, project: null, events: '[]', pattern: null, threshold: 5, windowMinutes: 10, enabled: true, builtin: false, createdAt: t.clock.now } as typeof alertRules.$inferInsert).run();
+    const idle = { with: async () => new Promise(() => {}) };
+    const monitor = { poll: async () => ({ error: null, containers: [] }) };
+    const e = new AlertEngine(t.ctx, idle as never, monitor as never, { notify, lang: () => 'en' } as never);
+    e.onEvent(host.id, JSON.stringify({ Type: 'container', Action: 'die', Actor: { Attributes: { name: 'web', exitCode: '1' } }, timeNano: t.clock.now * 1e6 }));
+    e.onLine(host.id, 'web', null, 'ERROR boom');
+    notify.mockResolvedValue({ sent: 0, failed: [{ channel: 'c', error: 'down' }] });
+    const r = e.rules().find((x) => x.kind === 'event')!;
+    await e.fire(r, host.id, 'db', 'unhealthy', null, at());
+    t.clock.now += 6 * 60_000;
+    await e.fire(r, host.id, 'db', 'unhealthy', null, at());
+    expect(e.memory()).toEqual({ judges: 1, errors: 1, retried: 1 });
+    // The host deleted, and the window and the bundle's minutes over.
+    t.ctx.db.delete(hosts).where(eq(hosts.id, host.id)).run();
+    t.clock.now += 11 * 60_000;
+    await e.reconcile();
+    e.stop();
+    expect(e.memory()).toEqual({ judges: 0, errors: 0, retried: 0 });
+  });
+});
+
 describe('a host with more containers than are followed (OPS-W-09)', () => {
   it('a log rule says how many of its containers it sees there, and the log says so once, not every minute', async () => {
     const { alertRules, hosts } = await import('../../src/db/schema.js');

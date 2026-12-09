@@ -127,8 +127,13 @@
     void load();
   }
 
+  // Each read of the list counts: a quiet read (freshen) that answers after another one started
+  // is older than what that one shows. One that answered after a delete brought the file back
+  // (audit 2026-11-23 W5).
+  let reads = 0;
   async function load(path = listing?.path ?? wanted) {
     if (hostId === null) return;
+    reads++;
     loading = true;
     error = '';
     denied = false;
@@ -172,8 +177,9 @@
     // Not as root: sudo every few seconds in the host's log, for a folder of root's.
     if (hostId === null || !listing || loading || asRoot) return;
     const at = listing.path;
+    const mine = ++reads;
     const l = await get<DirListing>(`/api/files/${hostId}/list?path=${encodeURIComponent(at)}`).catch(() => null);
-    if (!l || listing?.path !== at || loading) return;
+    if (!l || listing?.path !== at || loading || reads !== mine) return;
     const sig = (d: DirListing) => d.entries.map((e) => `${e.name}|${e.type}|${e.size}|${e.mtime}|${e.mode}`).join('\n');
     if (sig(l) === sig(listing)) return;
     listing = remember(`files:${hostId}:${l.path}`, l);

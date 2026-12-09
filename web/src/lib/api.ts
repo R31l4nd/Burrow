@@ -14,8 +14,9 @@ export class ApiFailure extends Error {
 
 // Set by the app shell: shows the step-up dialog and resolves true when the
 // user confirmed. The failed request is then retried once.
-let stepUpHandler: (() => Promise<boolean>) | null = null;
-export function onStepUpRequired(fn: () => Promise<boolean>): void {
+let stepUpHandler: ((why: string | null) => Promise<boolean>) | null = null;
+/** [fn] gets the request's reason for a step-up, when it has one (not asked for by a press). */
+export function onStepUpRequired(fn: (why: string | null) => Promise<boolean>): void {
   stepUpHandler = fn;
 }
 
@@ -82,21 +83,21 @@ export function sameAccount(asked: number): void {
   if (asked !== account) throw new ApiFailure(0, 'signed_out', t('common.signedOutMeanwhile'));
 }
 
-export function api<T = void>(method: string, url: string, body?: unknown, handled: readonly string[] = []): Promise<T> {
-  if (method !== 'PUT') return send<T>(method, url, body, handled);
+export function api<T = void>(method: string, url: string, body?: unknown, handled: readonly string[] = [], why: string | null = null): Promise<T> {
+  if (method !== 'PUT') return send<T>(method, url, body, handled, why);
   const asked = account;
   const next = (putQueues.get(url) ?? Promise.resolve())
     .catch(() => {})
     .then(() => {
       sameAccount(asked);
-      return send<T>(method, url, body);
+      return send<T>(method, url, body, [], why);
     });
   putQueues.set(url, next);
   void next.finally(() => putQueues.get(url) === next && putQueues.delete(url)).catch(() => {});
   return next;
 }
 
-async function send<T>(method: string, url: string, body?: unknown, handled: readonly string[] = []): Promise<T> {
+async function send<T>(method: string, url: string, body?: unknown, handled: readonly string[] = [], why: string | null = null): Promise<T> {
   let res: Response;
   try {
     res = await raw(method, url, body);
@@ -114,7 +115,7 @@ async function send<T>(method: string, url: string, body?: unknown, handled: rea
   if (res.status === 403 && stepUpHandler) {
     const err = (await res.clone().json().catch(() => null)) as ApiError | null;
     if (err?.error === 'step_up_required') {
-      if (await stepUpHandler()) res = await raw(method, url, body);
+      if (await stepUpHandler(why)) res = await raw(method, url, body);
       // Closed on purpose: nothing went wrong to tell (report 1d2fd4), and no
       // page takes it for a failure to show; errorMessage says nothing.
       else throw new ApiFailure(403, 'step_up_cancelled', '');
@@ -163,7 +164,8 @@ async function send<T>(method: string, url: string, body?: unknown, handled: rea
  */
 export const get = <T>(url: string, handled?: readonly string[]) => api<T>('GET', url, undefined, handled);
 export const post = <T = void>(url: string, body?: unknown) => api<T>('POST', url, body ?? {});
-export const put = <T = void>(url: string, body?: unknown) => api<T>('PUT', url, body ?? {});
+/** [why]: the step-up's reason, when the change was not asked for by a press. */
+export const put = <T = void>(url: string, body?: unknown, why: string | null = null) => api<T>('PUT', url, body ?? {}, [], why);
 export const del = <T = void>(url: string) => api<T>('DELETE', url);
 
 /** The parts of a message a template ("No access to {path} on this host.") was filled in with; null when it is not that template's. */

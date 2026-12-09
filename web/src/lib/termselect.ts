@@ -63,3 +63,37 @@ export function rangeText(lines: Lines, r: CellRange, cols: number): string {
   }
   return out.replace(/ +$/gm, '');
 }
+
+/** What the magnifier shows: runs of the line's text, selected or not, and the column the moving end's mark goes before. */
+export interface LoupeView {
+  /** Each run's characters with the cells each takes (a wide one two), drawn one per box so the view keeps the terminal's grid. */
+  runs: { text: string; sel: boolean; chars: { ch: string; cells: number }[] }[];
+  /** How many cells of the view come before the mark. */
+  mark: number;
+}
+
+/**
+ * The magnifier over a finger that selects (it hid what it selected, 2026-12-08): [span] cells of
+ * the line on [at]'s row around it, as runs selected or not, with the mark at the moving end's
+ * edge (after its cell when it is the selection's end, before it when its start).
+ */
+export function loupeView(line: CellLine, r: CellRange, at: Cell, cols: number, span: number): LoupeView {
+  const first = Math.max(0, Math.min(cols - span, at.col - Math.floor(span / 2)));
+  const inside = (c: number) => (at.row > r.from.row || c >= r.from.col) && (at.row < r.to.row || c <= r.to.col);
+  const runs: LoupeView['runs'] = [];
+  for (let c = first; c < Math.min(cols, first + span); c++) {
+    const cell = c < line.length ? line.getCell(c) : undefined;
+    // The second cell of a wide character: drawn with the first.
+    if (cell?.getWidth() === 0) continue;
+    const ch = cell?.getChars() || ' ';
+    const cells = Math.max(1, Math.min(2, cell?.getWidth() ?? 1, cols - c));
+    const sel = inside(c);
+    const last = runs[runs.length - 1];
+    if (last && last.sel === sel) {
+      last.text += ch;
+      last.chars.push({ ch, cells });
+    } else runs.push({ text: ch, sel, chars: [{ ch, cells }] });
+  }
+  const isEnd = at.row === r.to.row && at.col === r.to.col;
+  return { runs, mark: at.col - first + (isEnd ? 1 : 0) };
+}

@@ -593,6 +593,101 @@ test('held on the text: a word selected, copied', async ({ page, context }) => {
   expect((await page.evaluate(() => navigator.clipboard.readText())).trim()).toBe('pickme-42 and-more');
 });
 
+test("selecting with a finger: a magnifier above it shows the line under it, the selection marked, while the finger is down (2026-12-08: the finger hid what it selected)", async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await signIn(page);
+  await page.setViewportSize({ width: 343, height: 711 });
+  await ownHost(page);
+  await page.getByPlaceholder('Search name, address or tag').fill('mobile-sshd');
+  await page.keyboard.press('Enter');
+  const rows = page.locator('[data-testid=terminal] .xterm-rows');
+  await expect(rows).toContainText('$');
+  await page.getByTestId('terminal').tap();
+  // Some lines down the screen: room above the finger (at the top the magnifier goes under it).
+  await page.keyboard.type('clear; printf "\\n\\n\\n\\n\\n\\n"; echo loupe-$((40+2)) and-more\n');
+  await expect(rows).toContainText('loupe-42');
+  const loupe = page.getByTestId('term-loupe');
+  // Held on the word, the finger still down: the magnifier, above the finger, on the screen.
+  const finger = await page.getByTestId('terminal').evaluate(async (el) => {
+    const line = [...el.querySelectorAll('.xterm-rows > div')].find((d) => /^loupe-42/.test(d.textContent ?? ''))!;
+    const r = line.getBoundingClientRect();
+    const t = new Touch({ identifier: 5, target: el, clientX: r.left + 20, clientY: r.top + r.height / 2 });
+    el.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
+    await new Promise((w) => setTimeout(w, 700));
+    // Where the line's text ends (the row itself is as wide as the terminal).
+    const right = Math.max(...[...line.querySelectorAll('span')].filter((x) => x.textContent?.trim()).map((x) => x.getBoundingClientRect().right));
+    return { x: t.clientX, y: t.clientY, right };
+  });
+  await expect(loupe).toBeVisible();
+  await expect(loupe).toContainText('loupe-42');
+  await expect(loupe.locator('.sel')).toHaveText('loupe-42');
+  const box = (await loupe.boundingBox())!;
+  expect(box.y + box.height, 'above the finger').toBeLessThan(finger.y - 10);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(343);
+  // Bigger than the terminal's own text.
+  const size = (sel: string) => page.locator(sel).first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  expect(await size('[data-testid=term-loupe] span')).toBeGreaterThan(await size('[data-testid=terminal] .xterm-rows > div'));
+  await lookAt(page, 'term-loupe');
+  // Dragged on: the marked part grows with the finger; let go, the magnifier goes.
+  await page.getByTestId('terminal').evaluate(async (el, f) => {
+    const t = (x: number) => new Touch({ identifier: 5, target: el, clientX: x, clientY: f.y });
+    // To the line's last character.
+    for (let x = f.x; ; x += 20) {
+      const at = Math.min(x, f.right - 3);
+      el.dispatchEvent(new TouchEvent('touchmove', { touches: [t(at)], changedTouches: [t(at)], bubbles: true, cancelable: true }));
+      await new Promise((w) => setTimeout(w, 16));
+      if (at === f.right - 3) break;
+    }
+  }, finger);
+  await expect(loupe.locator('.sel').last()).toContainText('more');
+  // Inside the screen, also with the finger at its right.
+  const far = (await loupe.boundingBox())!;
+  expect(far.x + far.width).toBeLessThanOrEqual(343);
+  await page.getByTestId('terminal').evaluate((el, f) => {
+    const t = new Touch({ identifier: 5, target: el, clientX: f.right - 3, clientY: f.y });
+    el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t], bubbles: true, cancelable: true }));
+  }, finger);
+  await expect(loupe).toHaveCount(0);
+  await expect(page.getByTestId('term-pickbar')).toBeVisible();
+  // A grip dragged: the magnifier again, gone when it is let go.
+  await page.getByTestId('terminal').evaluate(async () => {
+    const grip = document.querySelector<HTMLElement>('[data-testid=term-grip].from')!;
+    const g = grip.getBoundingClientRect();
+    const t = (x: number) => new Touch({ identifier: 6, target: grip, clientX: x, clientY: g.top + g.height / 2 });
+    grip.dispatchEvent(new TouchEvent('touchstart', { touches: [t(g.left + g.width / 2)], changedTouches: [t(g.left + g.width / 2)], bubbles: true, cancelable: true }));
+    grip.dispatchEvent(new TouchEvent('touchmove', { touches: [t(g.left + g.width / 2 + 10)], changedTouches: [t(g.left + g.width / 2 + 10)], bubbles: true, cancelable: true }));
+  });
+  await expect(loupe).toBeVisible();
+  await page.getByTestId('terminal').evaluate(() => {
+    const grip = document.querySelector<HTMLElement>('[data-testid=term-grip].from')!;
+    const g = grip.getBoundingClientRect();
+    const t = new Touch({ identifier: 6, target: grip, clientX: g.left, clientY: g.top });
+    grip.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t], bubbles: true, cancelable: true }));
+  });
+  await expect(loupe).toHaveCount(0);
+  // The bar's other picks: All takes the prompt below the line too.
+  const bar = page.getByTestId('term-pickbar');
+  await bar.getByRole('button', { name: 'All' }).tap();
+  await page.getByTestId('term-copy').tap();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/loupe-42 and-more\s+\S*\$/);
+  // Paste types what was copied, at the prompt.
+  await page.evaluate(() => navigator.clipboard.writeText('echo pasted-$((6*7))'));
+  await page.getByTestId('terminal').evaluate(async (el) => {
+    const line = [...el.querySelectorAll('.xterm-rows > div')].find((d) => /^loupe-42/.test(d.textContent ?? ''))!;
+    const r = line.getBoundingClientRect();
+    const t = new Touch({ identifier: 7, target: el, clientX: r.left + 20, clientY: r.top + r.height / 2 });
+    el.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
+    await new Promise((w) => setTimeout(w, 700));
+    el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t], bubbles: true, cancelable: true }));
+  });
+  await bar.getByRole('button', { name: 'Paste' }).tap();
+  await expect(bar).toHaveCount(0);
+  await expect(rows).toContainText('echo pasted-$((6*7))');
+  await page.keyboard.press('Enter');
+  await expect(rows).toContainText('pasted-42');
+});
+
 test("in the app: Android's own menu over the selection, its picks done by the page", async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   // Signed in as in a browser first (the app's own sign-in is its own test).
@@ -1830,4 +1925,37 @@ test("the keyboard down on a phone: no empty row of suggestions under the termin
   expect(gap).not.toBeNull();
   expect(gap!).toBeLessThan(12);
   await page.evaluate((id) => fetch(`/api/terminal/sessions/${id}`, { method: 'DELETE' }), s.id);
+});
+
+test("a dialog's body takes the focus to scroll by keys when what came into it later makes it scroll, and not once that fits again (audit 2026-11-23 W10)", async ({ page }) => {
+  // On a phone: its scrollbars take no room, so only the parts' own sizes tell (on a computer the
+  // scrollbar coming and going resized the body, which was watched).
+  await signIn(page);
+  await page.evaluate(async () => fetch('/api/snippets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'later-body snippet', command: 'echo later' }) }));
+  await page.goto('/#/snippets');
+  await page.reload();
+  await page.getByTestId('snippet-row').filter({ hasText: 'later-body snippet' }).getByTestId('snippet-menu').click();
+  await page.locator('dialog[open]').last().getByTestId('snippet-run').click();
+  const body = page.locator('dialog[open]').last().locator('.body');
+  await expect(page.locator('dialog[open]').last().locator('h2')).toHaveText('later-body snippet');
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  // What the dialog had, out of the way; a part that came later, taller than the screen: it scrolls.
+  await body.evaluate((b) => {
+    for (const c of b.children) (c as HTMLElement).style.display = 'none';
+    const later = document.createElement('div');
+    later.id = 'later-part';
+    later.style.height = '4000px';
+    b.append(later);
+  });
+  await frames();
+  await expect(body).toHaveAttribute('tabindex', '0');
+  // That part shrunk to just fit, the body as tall as before: nothing scrolls, no stop for the keys.
+  // Parts that came after the dialog opened were not watched: it kept its stop.
+  await body.evaluate((b) => {
+    const later = b.querySelector<HTMLElement>('#later-part')!;
+    later.style.height = `${later.offsetHeight - (b.scrollHeight - b.clientHeight)}px`;
+  });
+  await frames();
+  expect(await body.evaluate((b) => b.scrollHeight - b.clientHeight)).toBeLessThanOrEqual(1);
+  await expect(body).not.toHaveAttribute('tabindex', '0');
 });

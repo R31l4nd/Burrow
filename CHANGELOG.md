@@ -6,7 +6,11 @@ says how it was verified.
 
 ## [Unreleased]
 
-## [2.30.4] - 2026-12-08
+## [2.30.4] - 2026-12-09
+
+### Added
+
+- Selecting text in the terminal with a finger shows a magnifier above it, as a phone's own text selection does: the line under the finger, bigger, with the selected part marked. The finger hid what it selected.
 
 ### Security
 
@@ -15,11 +19,19 @@ says how it was verified.
 ### Fixed
 
 - The terminal's text field asks a phone's keyboard in the browser for no suggestions too (autocomplete off, beside autocorrect and spellcheck off): Firefox with FUTO put a correction after the word typed instead of in its place.
+- Security updates waiting on a host are told once also when Burrow restarted after a package check that failed: the last list read was kept in memory only (audit 2026-11-23).
+- The alert engine forgets what it kept for a deleted host, a rule gone and an alert long past: those memories only grew (audit 2026-11-23).
+- Files no longer brings a deleted file back when its own read of the folder every few seconds answers after the delete (audit 2026-11-23).
+- The step-up dialog says the app's reason ("the direct route is new") only for the app's own request: a press needing a step-up meanwhile showed that reason too (audit 2026-11-23).
+- A dialog whose content grows later (a list loaded) can be scrolled with the keys on a phone too: only its first content was watched (audit 2026-11-23).
+- The app: a share opens the app at once also when the other app is slow to say what it shares (it hung meanwhile); a screen made anew does not take the same share twice; changing the server forgets the widget's key and numbers of the old one; a direct session through the tunnel keeps it up while it connects; the tunnel's password goes only to its own proxy, not to another program's on the phone (audit 2026-11-23).
 - The app signs in with the fingerprint again when it opens locked and signed out at once (after hours away): the page asked for the device key while the lock's prompt was up, the two prompts shared one answer, and the fingerprint was taken with nothing after it and no message. The key's prompt now waits for the lock (told in chat, 2026-12-08).
+- A terminal in tmux knows the shell's first prompt (its directory, the prompt for completion) also when Burrow attached a moment after the shell started: tmux passes the shell integration's signs on only to what is attached, and the session was made first and attached after. It is now made attached (seen as a test failing now and then, 2026-12-08).
 
 ### Verified
 
-- Both fixes' tests seen failing on the code before them, then passing (the lock and sign-in on an emulator with its PIN for the fingerprint); the gate, the Android app's test on an emulator, and a fresh install.
+- Each fix's test seen failing on the code before it, then passing (the app's on an emulator, its PIN for the fingerprint; the proxy port and the tunnel kept for a session against the new code's calls); the gate, the Android app's test on an emulator, and a fresh install.
+- The test runs keep to a share of the machine: Burrow under test as compose.yaml runs it (2 GB) on two cores, the stand-ins 1 GB and one core each, the browsers and builds 6 GB and four cores, the emulator 5 GB and three cores.
 
 ## [2.30.3] - 2026-11-29
 

@@ -67,7 +67,7 @@ if [ -n "${E2E_REUSE:-}" ]; then
   # The instance a kept run left up, its passkey in e2e/.state.
   docker inspect "$APP" >/dev/null 2>&1 || { echo "no kept e2e instance: run E2E_KEEP=1 bash scripts/e2e.sh first"; exit 1; }
   GW="$(docker network inspect "$NET" -f '{{(index .IPAM.Config 0).Gateway}}')"
-  exec docker run --rm --label burrow.ignore=true --network "container:$FWD" --ipc host \
+  exec docker run --rm --label burrow.ignore=true "${RUNNER_LIMITS[@]}" --network "container:$FWD" --ipc host \
     --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -e CI="${CI:-}" -e E2E_RETRIES="${E2E_RETRIES:-0}" -e E2E_RESUME="${E2E_RESUME:-}" -e REPLAY="${REPLAY:-}" -e TOUR_ONLY="${TOUR_ONLY:-}" -e README_SHOTS="${README_SHOTS:-}" -e E2E_BASE_URL="http://localhost:${PORT}" -e SSHD_HOST="$SSHD" -e SSHD2_HOST="$SSHD2" -e DOCKER_HOST_SSHD="$SSHD3" -e LLM_URL="http://$LLM:8000/v1" -e APPS_BASE="http://$GW:8191" -e IDP_URL="http://$GW:8200" \
     -v "$ROOT":/app -w /app/e2e \
@@ -90,10 +90,10 @@ docker network create "$NET" >/dev/null
 # of this machine's own addresses: an app published there is reachable from
 # Burrow (which checks it) and from the browser (which frames it).
 GW="$(docker network inspect "$NET" -f '{{(index .IPAM.Config 0).Gateway}}')"
-docker run -d --label burrow.ignore=true --name "$SSHD" --network "$NET" burrow-test-sshd >/dev/null
-docker run -d --label burrow.ignore=true --name "$SSHD2" --network "$NET" burrow-test-sshd >/dev/null
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$SSHD" --network "$NET" burrow-test-sshd >/dev/null
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$SSHD2" --network "$NET" burrow-test-sshd >/dev/null
 docker_filter "$DFILTER" "$DFILTER_DIR"
-docker run -d --label burrow.ignore=true --name "$SSHD3" --network "$NET" -v "$DFILTER_DIR":/var/run/docker-filter burrow-test-sshd-docker >/dev/null
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$SSHD3" --network "$NET" -v "$DFILTER_DIR":/var/run/docker-filter burrow-test-sshd-docker >/dev/null
 bash server/test/sshd/testcontainers.sh up
 # A registry on this machine's localhost:5001 (where its Docker pulls from),
 # which Burrow reaches by name on the test network.
@@ -106,14 +106,14 @@ docker network connect "$NET" burrowtest-ntfy
 bash server/test/sshd/mailpit.sh up
 docker network connect "$NET" burrowtest-mailpit
 # A stand-in for an OpenAI-compatible LLM server (e2e/fake-llm.mjs).
-docker run -d --label burrow.ignore=true --name "$LLM" --network "$NET" -p "$GW:8191:8000" --user "$(id -u):$(id -g)" -v "$ROOT/e2e":/e2e:ro "$NODE_IMAGE" node /e2e/fake-llm.mjs >/dev/null
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$LLM" --network "$NET" -p "$GW:8191:8000" --user "$(id -u):$(id -g)" -v "$ROOT/e2e":/e2e:ro "$NODE_IMAGE" node /e2e/fake-llm.mjs >/dev/null
 # A single sign-on provider (server/test/fake-idp.ts), on this machine's
 # gateway address so Burrow and the browser reach it under the same name.
-docker run -d --label burrow.ignore=true --name "$IDP" --network "$NET" -p "$GW:8200:8200" --user "$(id -u):$(id -g)" -v "$ROOT/server/test":/idp:ro "$NODE_IMAGE" node /idp/fake-idp.ts 8200 "http://$GW:8200" burrow burrow-secret >/dev/null
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$IDP" --network "$NET" -p "$GW:8200:8200" --user "$(id -u):$(id -g)" -v "$ROOT/server/test":/idp:ro "$NODE_IMAGE" node /idp/fake-idp.ts 8200 "http://$GW:8200" burrow burrow-secret >/dev/null
 # Same hardening as compose.yaml, so the tests cover the real runtime shape.
 # TERMINAL_MAX_SESSIONS=100: sessions in tmux stay until closed (decision 21), and the
 # specs together open more than the 20 a person may have; integration tests the limit.
-docker run -d --label burrow.ignore=true --name "$APP" --network "$NET" -p "127.0.0.1:${PORT}:8080" \
+docker run -d --label burrow.ignore=true "${APP_LIMITS[@]}" --name "$APP" --network "$NET" -p "127.0.0.1:${PORT}:8080" \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   -e BURROW_ORIGIN="http://localhost:${PORT}" -e STATUS_INTERVAL_SECONDS=5 -e TERMINAL_MAX_SESSIONS=100 \
   -e BURROW_IGNORE_LABEL=burrow.test-ignore -e BURROW_ROUTE_LOG=/tmp/route-hits.txt \
@@ -122,7 +122,7 @@ docker run -d --label burrow.ignore=true --name "$APP" --network "$NET" -p "127.
   burrow:e2e >/dev/null
 
 # At localhost in the browser's network: Burrow, and the stand-ins the tests read directly.
-docker run -d --label burrow.ignore=true --name "$FWD" --network "$NET" --user "$(id -u):$(id -g)" -v "$ROOT/e2e":/e2e:ro "$NODE_IMAGE" \
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$FWD" --network "$NET" --user "$(id -u):$(id -g)" -v "$ROOT/e2e":/e2e:ro "$NODE_IMAGE" \
   node /e2e/forward.mjs "$PORT=$APP:8080" 5001=burrowtest-registry:5000 5002=burrowtest-ntfy:80 8025=burrowtest-mailpit:8025 >/dev/null
 for _ in $(seq 1 50); do
   [ "$(docker logs "$FWD" 2>&1 | grep -c '^forwarding')" -eq 4 ] && break
@@ -140,7 +140,7 @@ done
 # A resumed gate (RESUME=1, scripts/gate.sh) runs only some specs again: what
 # the run before them pressed, saw and covered stays and is added to.
 if [ -n "${E2E_RESUME:-}" ]; then rm -rf e2e/.state; else rm -rf e2e/test-results e2e/.state; fi
-docker run --rm --label burrow.ignore=true --network "container:$FWD" --ipc host \
+docker run --rm --label burrow.ignore=true "${RUNNER_LIMITS[@]}" --network "container:$FWD" --ipc host \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -e CI="${CI:-}" -e E2E_RETRIES="${E2E_RETRIES:-0}" -e E2E_RESUME="${E2E_RESUME:-}" -e REPLAY="${REPLAY:-}" -e TOUR_ONLY="${TOUR_ONLY:-}" -e README_SHOTS="${README_SHOTS:-}" -e E2E_BASE_URL="http://localhost:${PORT}" -e E2E_SETUP_TOKEN="$TOKEN" -e SSHD_HOST="$SSHD" -e SSHD2_HOST="$SSHD2" -e DOCKER_HOST_SSHD="$SSHD3" -e LLM_URL="http://$LLM:8000/v1" -e APPS_BASE="http://$GW:8191" -e IDP_URL="http://$GW:8200" \
   -v "$ROOT":/app -w /app/e2e \

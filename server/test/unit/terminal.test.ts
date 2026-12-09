@@ -8,20 +8,29 @@ import { deviceLabel } from '../../src/terminal/live.js';
 
 describe('tmux scripts', () => {
   it("uses Burrow's own tmux server and never the user's", () => {
-    const s = tmuxCreateScript('burrow-abc', 80, 24, null);
+    const s = tmuxCreateScript('burrow-abc', null);
     for (const line of s.split('\n')) if (line.includes('tmux')) expect(line).toContain('tmux -L burrow -f /dev/null');
-    expect(s).toContain('new-session -d -s burrow-abc -x 80 -y 24');
-    expect(s).toContain('tmux -L burrow -f /dev/null attach-session -t burrow-abc;');
+    expect(s).toContain('tmux -L burrow -f /dev/null new-session -s burrow-abc \\; kill-session -t burrow-init-abc; R=$?; tmux -L burrow -f /dev/null kill-session -t burrow-init-abc 2>/dev/null;');
+    // Created attached, never created detached and attached after.
+    expect(s).not.toContain('new-session -d -s burrow-abc ');
+    expect(s).not.toContain('attach-session');
+  });
+
+  it("makes no other session whose name holds the session's: tmux takes one that starts with it for the session, and a look for it in tmux ls found the other before it was there (gate 2026-12-09)", () => {
+    const s = tmuxCreateScript('burrow-abc', 'echo hi', undefined, '/data');
+    const made = [...s.matchAll(/new-session (?:-d )?-s (\S+)/g)].map((m) => m[1]!);
+    expect(made).toContain('burrow-abc');
+    for (const name of made) if (name !== 'burrow-abc') expect(name).not.toContain('burrow-abc');
   });
 
   it('quotes the startup command so it is typed, not run by the wrapper', () => {
-    const s = tmuxCreateScript('burrow-abc', 80, 24, `cd '/data' && echo "$HOME"; rm -rf x`);
-    expect(s).toContain(`send-keys -t burrow-abc -l -- 'cd '\\''/data'\\'' && echo "$HOME"; rm -rf x'`);
+    const s = tmuxCreateScript('burrow-abc', `cd '/data' && echo "$HOME"; rm -rf x`);
+    expect(s).toContain(`send-keys -t burrow-abc -l -- 'cd '\\''/data'\\'' && echo "$HOME"; rm -rf x' \\; send-keys -t burrow-abc Enter \\; kill-session -t burrow-init-abc; R=$?; tmux -L burrow -f /dev/null kill-session -t burrow-init-abc 2>/dev/null;`);
   });
 
   it('starts in the folder asked for, quoted, instead of typing a cd before the prompt (report 597e6b)', () => {
-    const s = tmuxCreateScript('burrow-abc', 80, 24, null, undefined, "/data/it's here");
-    expect(s).toContain(`new-session -d -s burrow-abc -x 80 -y 24 -c '/data/it'\\''s here' || exit 45`);
+    const s = tmuxCreateScript('burrow-abc', null, undefined, "/data/it's here");
+    expect(s).toContain(`new-session -s burrow-abc -c '/data/it'\\''s here' \\;`);
     expect(s).not.toContain('send-keys');
   });
 

@@ -448,13 +448,13 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
             // What was shared or opened is shown and read only once Burrow is
             // unlocked: the page behind the cover waits for the answer.
             "sharedFiles" -> app.whenUnlocked {
-                answer(
+                held.whenRead { answer(
                     Result.success(
                         BridgeProtocol.array(
                             held.list(HeldFiles.Kind.SHARED).map { BridgeProtocol.obj("token" to it.token, "name" to it.name, "mime" to it.mime, "size" to it.size) },
                         ),
                     ),
-                )
+                ) }
             }
 
             "read" -> {

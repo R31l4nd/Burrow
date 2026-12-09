@@ -15,15 +15,27 @@ export const DETACHED = 46;
  * shell exited). Detached on the host (`tmux -L burrow detach`), it lives on:
  * kept for the next viewer, never left running unknown to Burrow.
  */
-const attach = (name: string) => `${TMUX} attach-session -t ${name}; R=$?; [ $R -ne 0 ] && exit $R; ${TMUX} has-session -t ${name} 2>/dev/null && exit ${DETACHED}; exit 0`;
+const attached = (name: string, command: string, after = '') => `${command}; R=$?; ${after}[ $R -ne 0 ] && exit $R; ${TMUX} has-session -t ${name} 2>/dev/null && exit ${DETACHED}; exit 0`;
+const attach = (name: string) => attached(name, `${TMUX} attach-session -t ${name}`);
 
 /** Script that creates the tmux session, configures it and attaches. */
-export function tmuxCreateScript(name: string, cols: number, rows: number, startup: string | null, command?: string, cwd?: string): string {
+export function tmuxCreateScript(name: string, startup: string | null, command?: string, cwd?: string): string {
+  // A throwaway session of its own starts the server so options can be set,
+  // ended once the real one exists (the server ends with its last session).
+  // One per create: a shared one, ended by a create beside this one, would
+  // make this create's `kill-session` fail, and with it what comes after it.
+  // Its name holds not the session's: tmux takes a name that starts a
+  // session's name for that session, so closing the session
+  // (`kill-session -t name`, then `has-session`) found this one, and a
+  // look for the session in `tmux ls` found it before the session was there.
+  // It ends by itself (a `sleep`, no shell), also when this script is cut
+  // off before it ends it.
+  const init = name.replace(/^burrow-/, 'burrow-init-');
   const lines = [
     // Server options first, before the real session exists: its shell prints
     // the first prompt (with the integration's escape sequences) straight
-    // away. A throwaway session starts the server so options can be set.
-    `${TMUX} new-session -d -s burrow-init 2>/dev/null || true`,
+    // away.
+    `${TMUX} new-session -d -s ${init} 'sleep 60' || exit 45`,
     // No status bar (Burrow has its own tabs), a short escape delay for vim,
     // and no alternate screen so output scrolls into the viewer's
     // scrollback, which is how scrolling on a phone works.
@@ -42,14 +54,23 @@ export function tmuxCreateScript(name: string, cols: number, rows: number, start
     // .bashrc that starts tmux when it is empty starts none, and tmux sees no nesting: the
     // shell's terminal is a pane of Burrow's server, not of the one $TMUX names.
     `D="\${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/default"; ${TMUX} set-option -g default-command "exec env TMUX='$D,0,0' '\${SHELL:-/bin/sh}' -l" >/dev/null`,
-    // A command of its own (a container's shell) instead of the login shell.
-    // In the folder asked for (a workspace's) from its start, not a `cd` typed: typed before the shell's prompt
-    // it showed twice, echoed and then drawn again (report 597e6b).
-    `${TMUX} new-session -d -s ${name} -x ${cols} -y ${rows}${cwd ? ` -c ${shellQuote(cwd)}` : ''}${command ? ` ${shellQuote(command)}` : ''} || exit 45`,
-    `${TMUX} kill-session -t burrow-init 2>/dev/null || true`,
   ];
-  if (startup) lines.push(`${TMUX} send-keys -t ${name} -l -- ${shellQuote(startup)} \\; send-keys -t ${name} Enter`);
-  lines.push(attach(name));
+  // Created attached, not created and then attached: what the shell prints
+  // before a client is attached is drawn once one is, but tmux passes the
+  // integration's escape sequences on only to the clients attached then, so
+  // the first prompt's were lost (no integration until the next prompt).
+  // Its size is the attached client's, the size of the pty the host gave.
+  // A command of its own (a container's shell) instead of the login shell.
+  // In the folder asked for (a workspace's) from its start, not a `cd` typed: typed before the shell's prompt
+  // it showed twice, echoed and then drawn again (report 597e6b).
+  // The startup command typed, then the throwaway session ended: last, as
+  // nothing after a command that fails runs (ended after it then).
+  const create = [
+    `${TMUX} new-session -s ${name}${cwd ? ` -c ${shellQuote(cwd)}` : ''}${command ? ` ${shellQuote(command)}` : ''}`,
+    ...(startup ? [`send-keys -t ${name} -l -- ${shellQuote(startup)}`, `send-keys -t ${name} Enter`] : []),
+    `kill-session -t ${init}`,
+  ].join(' \\; ');
+  lines.push(attached(name, create, `${TMUX} kill-session -t ${init} 2>/dev/null; `));
   return lines.join('\n');
 }
 

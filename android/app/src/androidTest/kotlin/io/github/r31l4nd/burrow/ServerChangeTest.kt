@@ -24,6 +24,10 @@ class ServerChangeTest : WebTestBase() {
         val prefs = Prefs(ctx)
         DirectKey.publicKey()
         prefs.pushEndpoint = """{"url":"https://push.example/up/abc","p256dh":"k","auth":"a"}"""
+        // The widget's key and what it last showed of the old server (audit 2026-11-23 A8).
+        WidgetKey.publicKey()
+        prefs.widgetLast = """{"hosts":3}"""
+        prefs.widgetSignIn = true
         instr.runOnMainSync { app.unlocked = true }
         ActivityScenario.launch<SetupActivity>(Intent(ctx, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_CHANGE, true)).use {
             val input = device.wait(Until.findObject(By.res(ctx.packageName, "server_input")), 10_000)
@@ -35,5 +39,8 @@ class ServerChangeTest : WebTestBase() {
         assertFalse("the direct route's SSH key of the old server is gone", DirectKey.exists())
         assertNull("the old server's push address is gone", prefs.pushEndpoint)
         assertNull("the old server's pairing is gone", prefs.deviceId)
+        assertFalse("the widget's key for the old server is gone", WidgetKey.exists())
+        assertNull("the widget's numbers of the old server are gone", prefs.widgetLast)
+        assertFalse("the widget no longer asks to sign in to the old server", prefs.widgetSignIn)
     }
 }

@@ -193,6 +193,29 @@ describe('security updates told once, also with a failed check between (audit 20
     }
     expect(told).toEqual(['1 security update waiting: tar']);
   });
+
+  it('also across a restart between the failed check and the next: the last list read was kept in memory only (audit 2026-11-23 F9)', async () => {
+    const { PackageChecks } = await import('../../src/hosts/packages.js');
+    const h = await t.json<Host>('POST', '/api/hosts', { name: 'pk2', address: 'pk2.lan', username: 'me' });
+    const ok = ['@@pkg apt', '@@age 1761998400', 'Listing...', 'tar/trixie-security 1.35-4 amd64 [upgradable from: 1.35-3]', '@@burrow-exit 0', '@@reboot no'].join('\n');
+    const answers: (string | null)[] = [ok, null, ok];
+    const pool = {
+      with: async () => {
+        const a = answers.shift();
+        if (a === null) throw new Error('connect ECONNREFUSED');
+        return { code: 0, stdout: a, stderr: '', truncated: false };
+      },
+    };
+    const told: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      // Burrow started again before each check: nothing kept but what is stored.
+      const p = new PackageChecks(t.ctx, pool as never);
+      p.onTrouble = (_id, tr) => told.push(tr.title);
+      await p.check(h.id);
+      t.clock.now += 6 * 3_600_000;
+    }
+    expect(told).toEqual(['1 security update waiting: tar']);
+  });
 });
 
 describe('a host that is off (Wake-on-LAN, audit 2026-11-23)', () => {

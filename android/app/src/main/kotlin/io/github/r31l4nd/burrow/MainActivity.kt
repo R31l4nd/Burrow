@@ -129,7 +129,9 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        val first = origin + "/" + (hashFor(intent) ?: "")
+        // Made anew (a theme change, the system's own restart of it) with the intent it was opened
+        // with: the page it leads to, what it brought not taken again (audit 2026-11-23 A6).
+        val first = origin + "/" + (hashFor(intent, take = savedInstanceState == null) ?: "")
         val wg = app.wireguard
         if (wg.configured) {
             // Away from home: first the tunnel, then the page through it.
@@ -288,22 +290,45 @@ class MainActivity : AppCompatActivity() {
     // ---- intents: shared files, host shortcuts
 
     /** The page to open for an intent: "#/share", "#/hosts?connect=12", "#/logs?..." (a burrow:// link), or null. */
-    private fun hashFor(intent: Intent?): String? {
+    private fun hashFor(intent: Intent?, take: Boolean = true): String? {
         intent ?: return null
         return when (intent.action) {
             // Only from the app's own shortcut entry (not exported); from another app it opens nothing (A3-AND-05).
             Shortcuts.ACTION_CONNECT -> DeepLinks.pageForConnect(intent.getLongExtra(Shortcuts.EXTRA_HOST, 0), intent.component?.className == DeepLinks.SHORTCUT_ENTRY)
-            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> if (receiveShared(intent)) "#/share" else null
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> if (if (take) receiveShared(intent) else app.held.list(HeldFiles.Kind.SHARED).isNotEmpty()) "#/share" else null
             Intent.ACTION_VIEW -> DeepLinks.pageFor(intent.dataString)
             else -> null
         }
     }
 
+    /**
+     * What another app shares, held for the share page. Read off the screen's thread: another
+     * app can be slow to say what it shares (a cloud app fetching the file), and the app hung
+     * meanwhile, "not responding" at worst (audit 2026-11-23 A7). The page asks once it is read.
+     */
     private fun receiveShared(intent: Intent): Boolean {
         val uris = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             else -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
         }
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        if (uris.isEmpty() && text.isNullOrEmpty()) return false
+        val held = app.held
+        held.readingStarts()
+        WebSetup.io.execute {
+            val taken = ArrayList<HeldFiles.Held>()
+            val skipped = runCatching { readShared(intent, uris, text, taken) }.getOrDefault(uris.size)
+            runOnUiThread {
+                for (h in taken) held.add(h)
+                if (skipped > 0) toast(resources.getQuantityString(R.plurals.share_skipped, skipped, skipped))
+                held.readingDone()
+            }
+        }
+        return true
+    }
+
+    /** Reads what was shared into [taken]; how many files were left out. */
+    private fun readShared(intent: Intent, uris: List<Uri>, text: String?, taken: MutableList<HeldFiles.Held>): Int {
         // A file the other app does not let us read (or whose size nobody knows) is left out and said,
         // not a crash of the app or a quiet gap (AUDIT2 AND-13).
         var skipped = 0
@@ -329,20 +354,18 @@ class MainActivity : AppCompatActivity() {
                     override fun channel() = contentResolver.openFileDescriptor(uri, "r")?.let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).channel }
                     override fun stream() = contentResolver.openInputStream(uri) ?: error("cannot read")
                 }
-                app.held.add(HeldFiles.Held(app.held.newToken(), HeldFiles.Kind.SHARED, FileNames.safe(name), contentResolver.getType(uri) ?: Http.mimeOf(name), size, opener))
+                taken.add(HeldFiles.Held(app.held.newToken(), HeldFiles.Kind.SHARED, FileNames.safe(name), contentResolver.getType(uri) ?: Http.mimeOf(name), size, opener))
                 true
             }.getOrDefault(false)
             if (!ok) skipped++
         }
-        if (skipped > 0) toast(resources.getQuantityString(R.plurals.share_skipped, skipped, skipped))
         // Text without a file (a link, a note): becomes a small text file.
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
         if (uris.isEmpty() && !text.isNullOrEmpty()) {
             val token = app.held.newToken()
             val f = File(cacheDir, "share/$token/shared.txt").apply { parentFile?.mkdirs(); writeText(text) }
-            app.held.add(HeldFiles.Held(token, HeldFiles.Kind.SHARED, f.name, "text/plain", f.length(), HeldFiles.fileOpener(f), local = f))
+            taken.add(HeldFiles.Held(token, HeldFiles.Kind.SHARED, f.name, "text/plain", f.length(), HeldFiles.fileOpener(f), local = f))
         }
-        return app.held.list(HeldFiles.Kind.SHARED).isNotEmpty()
+        return skipped
     }
 
     // ---- downloads (the page's download links) into Downloads

@@ -330,7 +330,7 @@ export class TerminalManager {
       const startup = run ? null : [eff.startupCommand, cwd && mode !== 'tmux' ? `cd -- ${shellQuote(cwd)}` : null].filter(Boolean).join('; ') || null;
       const channel = await new Promise<ClientChannel>((resolve, reject) => {
         const cb = (err: Error | undefined, ch: ClientChannel) => (err ? reject(err) : resolve(ch));
-        if (mode === 'tmux') client.exec(tmuxCreateScript(row.tmuxName!, cols, rows, startup, run?.command, run ? undefined : cwd), { pty }, cb);
+        if (mode === 'tmux') client.exec(tmuxCreateScript(row.tmuxName!, startup, run?.command, run ? undefined : cwd), { pty }, cb);
         else if (run) client.exec(run.command, { pty }, cb);
         else client.shell(pty, cb);
       });

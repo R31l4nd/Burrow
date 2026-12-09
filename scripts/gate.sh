@@ -70,8 +70,16 @@ inputs_of() {
 dangling_volumes() { docker volume ls -qf dangling=true | grep -vE '^(burrow-npm-cache-[0-9]+|burrow_trivy-cache)$' | sort; }
 # Untagged images built from this repository's Dockerfiles (LABEL burrow.image).
 dangling_ours() { docker images -qf dangling=true -f label=burrow.image --no-trunc | sort -u; }
+# The images an installation on this machine runs (its compose project "burrow", built from the
+# same Dockerfiles): an update in the app during a run left its old image untagged, and that
+# counted as the run's leftover (2026-11-24). Noted at the start and again at the end.
+live_images() {
+  { docker image ls -q --no-trunc --filter reference='burrow:local' --filter reference='burrow-backup:local' --filter reference='burrow-rollback:*' 2>/dev/null
+    docker ps -aq --filter label=com.docker.compose.project=burrow 2>/dev/null | xargs -r docker inspect -f '{{.Image}}' 2>/dev/null; } | sort -u
+}
 dangling_volumes > "$LOGDIR/volumes-before.txt"
 dangling_ours > "$LOGDIR/images-before.txt"
+live_images > "$LOGDIR/images-live.txt"
 # The volumes of this run's own test containers (label burrow.ignore=true),
 # noted as each is made: other projects' tests on this machine leave their
 # own (a Postgres's data), not this run's leak to report or remove.
@@ -434,7 +442,7 @@ check_leftovers() {
   # New since the start, and made by one of this run's containers.
   c="$(comm -13 "$LOGDIR/volumes-before.txt" <(dangling_volumes) | comm -12 - <(grep -v '^$' "$LOGDIR/volumes-ours.txt" | sort -u))"
   [ -z "$c" ] || { echo "volumes left behind ($(echo "$c" | wc -l)); a container removed without -v?"; echo "$c" | head -20; bad=1; }
-  c="$(comm -13 "$LOGDIR/images-before.txt" <(dangling_ours))"
+  c="$(comm -13 "$LOGDIR/images-before.txt" <(dangling_ours) | comm -23 - <({ cat "$LOGDIR/images-live.txt"; live_images; } | sort -u))"
   [ -z "$c" ] || { echo "untagged images left behind (build with rebuild, scripts/docker-lib.sh):"; echo "$c"; bad=1; }
   return $bad
 }

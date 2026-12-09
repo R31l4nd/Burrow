@@ -75,7 +75,7 @@ mkdir -p android/app/build/test-i18n/i18n && cp web/src/lib/i18n/en.json web/src
 # BURROW_ORIGIN, which only the server's service needs; W-FUNC-16).
 [ -n "${SKIP_ANDROID_IMAGE:-}" ] || BURROW_ORIGIN=https://burrow.invalid docker compose --env-file /dev/null --profile build build -q android-build
 # The build image straight (not compose run): no .env.build needed, the signing key's password has no business here.
-docker run --rm --label burrow.ignore=true --name "$PREFIX-build" --user "$(id -u):$(id -g)" -v "$ROOT/android":/project -v "$GRADLE_VOLUME":/gradle \
+docker run --rm --label burrow.ignore=true "${RUNNER_LIMITS[@]}" --name "$PREFIX-build" --user "$(id -u):$(id -g)" -v "$ROOT/android":/project -v "$GRADLE_VOLUME":/gradle \
   -e BURROW_TEST_CA=/project/app/build/test-ca/ca.pem -e BURROW_VERSION="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json | head -1)" \
   burrow-android-build:local sh -lc 'gradle --no-daemon -q testDebugUnitTest checkUnitTestCoverage lintDebug assembleDebug assembleDebugAndroidTest'
 
@@ -108,7 +108,7 @@ if [ -n "$OLD_VERSION" ]; then
   # Its own test's words (from 2.0.0 on its test finds buttons by them), as the release had them.
   mkdir -p "$WORK/old/android/app/build/test-i18n/i18n"
   cp "$WORK"/old/web/src/lib/i18n/*.json "$WORK/old/android/app/build/test-i18n/i18n/" 2>/dev/null || true
-  docker run --rm --label burrow.ignore=true --name "$PREFIX-build" --user "$(id -u):$(id -g)" -v "$WORK/old/android":/project -v "$GRADLE_VOLUME":/gradle \
+  docker run --rm --label burrow.ignore=true "${RUNNER_LIMITS[@]}" --name "$PREFIX-build" --user "$(id -u):$(id -g)" -v "$WORK/old/android":/project -v "$GRADLE_VOLUME":/gradle \
     -e BURROW_TEST_CA=/project/app/build/test-ca/ca.pem -e BURROW_VERSION="$OLD_VERSION" \
     burrow-android-build:local sh -lc 'gradle --no-daemon -q assembleDebug assembleDebugAndroidTest'
 fi
@@ -119,9 +119,8 @@ rebuild burrow-android-emulator:local -f android/test/Dockerfile.emulator androi
 # emulator crashed (exit 139) three runs in a row at the same test, with room to spare.
 SCRATCH=(-v "$EMU-scratch":/scratch)
 [ -z "${EMU_SCRATCH:-}" ] || { mkdir -p "$EMU_SCRATCH" && chmod 777 "$EMU_SCRATCH" && SCRATCH=(-v "$EMU_SCRATCH":/scratch); }
-LIMITS=()
-[ -z "${EMU_CPUS:-}" ] || LIMITS+=(--cpus "$EMU_CPUS")
-[ -z "${EMU_MEMORY:-}" ] || LIMITS+=(--memory "$EMU_MEMORY")
+# Its share of this machine: the guest's 2 cores and 3 GB (android/test/boot.sh) and room around them.
+LIMITS=(--cpus "$(cores "${EMU_CPUS:-3}")" --memory "${EMU_MEMORY:-5g}")
 docker run -d --label burrow.ignore=true --name "$EMU" --device /dev/kvm --network host "${SCRATCH[@]}" "${LIMITS[@]}" burrow-android-emulator:local >/dev/null
 
 echo "-> Burrow, sshd, TLS proxy, fake app"
@@ -132,12 +131,12 @@ docker network create "$NET" >/dev/null
 # machine's own addresses, so Burrow (in the network) and the emulator
 # (NAT through this machine) reach it at the same address, like a LAN host.
 GW="$(docker network inspect "$NET" -f '{{(index .IPAM.Config 0).Gateway}}')"
-docker run -d --label burrow.ignore=true --name "$SSHD" --network "$NET" -p "$GW:$SSHD_PORT:22" burrow-test-sshd >/dev/null
-docker run -d --label burrow.ignore=true --name "$APP" --network "$NET" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$SSHD" --network "$NET" -p "$GW:$SSHD_PORT:22" burrow-test-sshd >/dev/null
+docker run -d --label burrow.ignore=true "${APP_LIMITS[@]}" --name "$APP" --network "$NET" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   -e BURROW_ORIGIN="$ORIGIN" -e STATUS_INTERVAL_SECONDS=5 -e BURROW_IGNORE_LABEL=burrow.test-ignore "$TEST_IMAGE" >/dev/null
-docker run -d --label burrow.ignore=true --name "$PROXY" --network "$NET" -p "127.0.0.1:$TLS_PORT:8443" --user "$(id -u):$(id -g)" \
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$PROXY" --network "$NET" -p "127.0.0.1:$TLS_PORT:8443" --user "$(id -u):$(id -g)" \
   -v "$ROOT/android/test":/t:ro -v "$WORK":/w:ro "$NODE_IMAGE" node /t/tls-proxy.mjs /w/tls.pem /w/tls.key 8443 "$APP:8080" >/dev/null
-docker run -d --label burrow.ignore=true --name "$FAKE" -p "127.0.0.1:$APP_PORT:$APP_PORT" --user "$(id -u):$(id -g)" -v "$ROOT/android/test":/t:ro "$NODE_IMAGE" node /t/fake-app.mjs "$APP_PORT" >/dev/null
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$FAKE" -p "127.0.0.1:$APP_PORT:$APP_PORT" --user "$(id -u):$(id -g)" -v "$ROOT/android/test":/t:ro "$NODE_IMAGE" node /t/fake-app.mjs "$APP_PORT" >/dev/null
 
 TOKEN=""
 for _ in $(seq 1 50); do
@@ -399,7 +398,7 @@ instrument -e class io.github.r31l4nd.burrow.ServerChangeTest
 
 echo "-> Coverage: the device test's runs ($(ls "$COV_DIR" | wc -l) files), alone and with the JVM tests"
 # The same build as above (same environment): the classes the APK was made of.
-docker run --rm --label burrow.ignore=true --name "$PREFIX-build" --user "$(id -u):$(id -g)" -v "$ROOT/android":/project -v "$GRADLE_VOLUME":/gradle \
+docker run --rm --label burrow.ignore=true "${RUNNER_LIMITS[@]}" --name "$PREFIX-build" --user "$(id -u):$(id -g)" -v "$ROOT/android":/project -v "$GRADLE_VOLUME":/gradle \
   -e BURROW_TEST_CA=/project/app/build/test-ca/ca.pem -e BURROW_VERSION="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json | head -1)" \
   burrow-android-build:local sh -lc 'gradle --no-daemon -q deviceCoverageReport combinedCoverageReport showDeviceCoverage' \
   || echo "(no coverage report: see above)"

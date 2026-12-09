@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellCount, ordered, rangeText, wordAt, type CellLine, type Lines } from './termselect.js';
+import { cellCount, loupeView, ordered, rangeText, wordAt, type CellLine, type Lines } from './termselect.js';
 
 // Lines as xterm keeps them: [text, wrapped onto from the line before].
 const lines = (rows: [string, boolean][]): Lines => ({
@@ -58,6 +58,28 @@ describe('selecting with a finger', () => {
 });
 
 /** A line as xterm's cells: a wide character takes two (the second of width 0), a combining mark joins the letter before. */
+describe('the magnifier over a finger that selects (2026-12-08)', () => {
+  it('the cells around the moving end, the selected part a run of its own, the mark at that end', () => {
+    const line = cells('echo loupe-42 and-more');
+    // "loupe-42" selected, the finger on its last character (the end).
+    const v = loupeView(line, { from: { col: 5, row: 0 }, to: { col: 12, row: 0 } }, { col: 12, row: 0 }, 40, 10);
+    expect(v.runs.map(({ text, sel }) => ({ text, sel }))).toEqual([{ text: 'upe-42', sel: true }, { text: ' and', sel: false }]);
+    expect(v.mark).toBe(6);
+    // The start moving: the mark before its cell; at the line's start the view does not go before it.
+    const s = loupeView(line, { from: { col: 1, row: 0 }, to: { col: 3, row: 0 } }, { col: 1, row: 0 }, 40, 10);
+    expect(s.runs[0]).toMatchObject({ text: 'e', sel: false });
+    expect(s.mark).toBe(1);
+    // A row in the middle of a selection over several: all of it selected.
+    expect(loupeView(line, { from: { col: 3, row: 0 }, to: { col: 2, row: 2 } }, { col: 6, row: 1 }, 40, 6).runs.map(({ text, sel }) => ({ text, sel }))).toEqual([{ text: 'o loup', sel: true }]);
+  });
+  it('a wide character once, and the view kept inside the line at its end', () => {
+    const v = loupeView(cells('ab \u65e5\u672c x'), { from: { col: 3, row: 0 }, to: { col: 6, row: 0 } }, { col: 6, row: 0 }, 8, 6);
+    expect(v.runs.map((r) => r.text).join('')).toBe(' \u65e5\u672c ');
+    // Each wide character two cells wide in the view.
+    expect(v.runs.flatMap((r) => r.chars.map((c) => c.cells))).toEqual([1, 2, 2, 1]);
+  });
+});
+
 function cells(text: string): CellLine {
   const out: { chars: string; width: number }[] = [];
   for (const ch of text) {

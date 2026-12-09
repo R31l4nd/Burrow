@@ -112,6 +112,14 @@ Checked 2026-10-06.
   - Taken over (report e55d04): the terminal's text box keeps what is typed
     per session while another tab is in front; sent, it is gone.
 
+- **Android** (its text magnifier, `android.widget.Magnifier`, since 9) and
+  **iOS** (the loupe): while a finger drags a selection or its handle, the
+  text under it is shown bigger above it. **Termux** selects with handles and
+  no magnifier. Taken over (2026-12-08, the finger hid what it selected): a
+  magnifier above the finger while it selects or drags a grip, the line under
+  it 1.6 times bigger with the selected part marked and a mark at the moving
+  end; under the finger when there is no room above.
+
 ## Files and editor
 
 - **Termix** file manager: SFTP with sudo, viewers for code, images, audio and

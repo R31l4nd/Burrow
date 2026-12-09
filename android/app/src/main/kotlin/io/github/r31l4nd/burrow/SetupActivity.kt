@@ -91,6 +91,12 @@ class SetupActivity : AppCompatActivity() {
             // "All files" too: the next server is not given the whole phone because the last one was.
             prefs.allFiles = false
             prefs.deviceId = null
+            // The widget of the old server: its key, its numbers and its "sign in"; drawn again
+            // empty. It showed the old server's hosts until it was asked anew (audit 2026-11-23 A8).
+            WidgetKey.delete()
+            prefs.widgetLast = null
+            prefs.widgetSignIn = false
+            runCatching { Widget.render(activity, failed = false) }
             if (prefs.pushEndpoint != null) runCatching { org.unifiedpush.android.connector.UnifiedPush.unregister(activity) }
             prefs.pushEndpoint = null
             CookieManager.getInstance().removeAllCookies(null)

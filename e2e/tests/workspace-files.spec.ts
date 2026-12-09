@@ -721,3 +721,33 @@ test('a paste where the name is taken asks: both kept with a number, skipped, or
   await expect(page).toHaveURL(/p=%2Ftmp$/);
   await sh('rm -rf /tmp/e2e-clash');
 });
+
+test("Files: a read of the folder by itself that answers after a delete does not bring the deleted file back (audit 2026-11-23 W5)", async ({ page }) => {
+  await signIn(page);
+  const sshd = await hostNamed(page, 'test-sshd');
+  await api(page, 'POST', '/api/snippets/run', { hostIds: [sshd], command: 'rm -rf ~/fresh-race && mkdir -p ~/fresh-race && echo a > ~/fresh-race/a.txt && echo b > ~/fresh-race/b.txt' });
+  await page.goto(`/#/files/${sshd}?p=${encodeURIComponent('/home/tester/fresh-race')}`);
+  const list = page.getByTestId('file-list');
+  await expect(list.getByTestId('file-row').filter({ hasText: 'b.txt' })).toBeVisible();
+  // The page's own read every few seconds, held: what it read is from before the delete.
+  let held: { route: import('@playwright/test').Route; stale: import('@playwright/test').APIResponse } | null = null;
+  let arm = true;
+  await page.route('**/api/files/*/list?path=*fresh-race*', async (route) => {
+    if (!arm) return route.continue();
+    arm = false;
+    held = { route, stale: await route.fetch() };
+  });
+  await page.waitForTimeout(3200);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => held !== null).toBe(true);
+  // Deleted meanwhile: the list read again shows it gone.
+  await page.getByRole('button', { name: 'Menu for b.txt' }).click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(list.getByTestId('file-row').filter({ hasText: 'b.txt' })).toHaveCount(0);
+  // The held read answers now, with the file still in it: not shown again.
+  await held!.route.fulfill({ response: held!.stale });
+  await page.waitForTimeout(800);
+  await expect(list.getByTestId('file-row').filter({ hasText: 'b.txt' })).toHaveCount(0);
+  await page.unroute('**/api/files/*/list?path=*fresh-race*');
+});

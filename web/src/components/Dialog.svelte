@@ -59,10 +59,22 @@
   $effect(() => {
     if (!bodyEl) return;
     const b = bodyEl;
-    const ro = new ResizeObserver(() => (bodyScrolls = b.scrollHeight > b.clientHeight + 1));
+    const check = () => (bodyScrolls = b.scrollHeight > b.clientHeight + 1);
+    const ro = new ResizeObserver(check);
     ro.observe(b);
     for (const c of b.children) ro.observe(c);
-    return () => ro.disconnect();
+    // Parts that come later (a list loaded, a section shown) watched too: only the ones there at the
+    // start were, and on a phone, whose scrollbars take no room, the body kept its stop for the keys
+    // or never got one (audit 2026-11-23 W10).
+    const mo = new MutationObserver((changes) => {
+      for (const m of changes) for (const n of m.addedNodes) if (n instanceof Element) ro.observe(n);
+      check();
+    });
+    mo.observe(b, { childList: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
   });
   // Where the press began: a text selection dragged out of a field ends on the backdrop, and that
   // click is no tap on the backdrop (it closed the dialog, A3-WEB-12).

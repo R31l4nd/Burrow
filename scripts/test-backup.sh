@@ -26,7 +26,7 @@ rebuild burrow-backup:e2e --build-arg PKG_DATE="$(date +%F)" -f Dockerfile.backu
 
 # A real database: start Burrow once so it migrates and creates secret.key.
 docker volume create "$VOL" >/dev/null
-docker run -d --label burrow.ignore=true --name "$APP" -v "$VOL":/data -e BURROW_ORIGIN=http://localhost -e STATUS_INTERVAL_SECONDS=0 burrow:e2e >/dev/null
+docker run -d --label burrow.ignore=true "${APP_LIMITS[@]}" --name "$APP" -v "$VOL":/data -e BURROW_ORIGIN=http://localhost -e STATUS_INTERVAL_SECONDS=0 burrow:e2e >/dev/null
 for _ in $(seq 1 50); do
   [ "$(docker inspect -f '{{.State.Health.Status}}' "$APP" 2>/dev/null)" = healthy ] && break
   docker exec "$APP" test -f /data/burrow.db 2>/dev/null && sleep 1 && break
@@ -61,7 +61,7 @@ docker exec "$APP" cat /data/backup-status.json | grep -q '"ok":false' || { echo
 # of another user's file (the first CI run on GitHub, 2026-11-08).
 run_backup "$WORK/key" touch -t "$(date -u -d '2 days ago' +%Y%m%d%H%M)" /backups/.last-success
 before="$(ls "$WORK/backups"/burrow-*.tar.gz.enc | wc -l)"
-docker run -d --label burrow.ignore=true --name "$APP-loop" --user 1000:1000 --network none --read-only --tmpfs /tmp \
+docker run -d --label burrow.ignore=true "${APP_LIMITS[@]}" --name "$APP-loop" --user 1000:1000 --network none --read-only --tmpfs /tmp \
   -e BACKUP_INTERVAL_SECONDS=86400 -e BACKUP_POLL_SECONDS=1 \
   -v "$VOL":/data -v "$WORK/backups":/backups -v "$WORK/key":/run/secrets/backup_encryption_key:ro \
   burrow-backup:e2e /app/scripts/backup/backup.sh --loop >/dev/null

@@ -38,14 +38,14 @@ trap cleanup EXIT
 rebuild burrow-test-sshd server/test/sshd
 rebuild burrow-test-sshd-docker -f server/test/sshd/Dockerfile.docker server/test/sshd
 docker rm -fv "$NAME" "$NAME2" "$NAME3" >/dev/null 2>&1 || true
-docker run -d --label burrow.ignore=true --name "$NAME" -p "127.0.0.1:${PORT}:22" burrow-test-sshd >/dev/null
-docker run -d --label burrow.ignore=true --name "$NAME2" -p "127.0.0.1:${PORT2}:22" burrow-test-sshd >/dev/null
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$NAME" -p "127.0.0.1:${PORT}:22" burrow-test-sshd >/dev/null
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$NAME2" -p "127.0.0.1:${PORT2}:22" burrow-test-sshd >/dev/null
 # It holds this machine's Docker socket and listens on 127.0.0.1: a password
 # of this run's own, not the one in the repository, so another local user or
 # process cannot use it for root while the tests run (A3-OPS-16).
 DOCKER_SSHD_PASSWORD="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 docker_filter "$DFILTER" "$DFILTER_DIR"
-docker run -d --label burrow.ignore=true --name "$NAME3" -p "127.0.0.1:${PORT3}:22" -e TESTER_PASSWORD="$DOCKER_SSHD_PASSWORD" -v "$DFILTER_DIR":/var/run/docker-filter burrow-test-sshd-docker >/dev/null
+docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$NAME3" -p "127.0.0.1:${PORT3}:22" -e TESTER_PASSWORD="$DOCKER_SSHD_PASSWORD" -v "$DFILTER_DIR":/var/run/docker-filter burrow-test-sshd-docker >/dev/null
 bash server/test/sshd/testcontainers.sh up
 # A registry on localhost:5001 with test images, for the update tests.
 bash server/test/sshd/registry.sh up

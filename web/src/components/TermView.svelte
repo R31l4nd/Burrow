@@ -11,7 +11,7 @@
   import { scrollCue } from '../lib/scrollcue.js';
   import { composePlan, oneLine, pasteSafely } from '../lib/pastesafe.js';
   import { fingerSpeed, speedUp } from '../lib/wheel.js';
-  import { cellCount, ordered, rangeText, wordAt, type Cell, type CellRange } from '../lib/termselect.js';
+  import { cellCount, loupeView, ordered, rangeText, wordAt, type Cell, type CellRange, type LoupeView } from '../lib/termselect.js';
   import { ask } from '../lib/confirm.svelte.js';
   import { keyBars, softKeyboard } from '../lib/keyboard.svelte.js';
   import Icon from './Icon.svelte';
@@ -969,6 +969,27 @@
       c.row < top || c.row >= top + term!.rows ? null : { x: screen.left - box.left + (c.col + (end ? 1 : 0)) * cw, y: screen.top - box.top + (c.row - top + 1) * ch };
     handles = { from: at(pickRange.from, false), to: at(pickRange.to, true) };
   }
+  // A magnifier above the finger while it selects, as a phone's own text selection has: the finger
+  // hid what it selected (2026-12-08). The line under the moving end, bigger, the selected part
+  // marked and a mark at that end. Fixed on the page, kept inside the screen; under the finger
+  // when there is no room above it.
+  const LOUPE_CELLS = 14;
+  const LOUPE_SCALE = 1.6;
+  let loupe = $state<(LoupeView & { x: number; y: number; cw: number; ch: number; font: string }) | null>(null);
+  function showLoupe(fingerX: number, fingerY: number, at: Cell) {
+    const screen = term?.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
+    const line = term?.buffer.active.getLine(at.row);
+    if (!term || !line || !pickRange || !screen) return void (loupe = null);
+    const span = Math.min(LOUPE_CELLS, term.cols);
+    const cw = (screen.width / term.cols) * LOUPE_SCALE;
+    const ch = (screen.height / term.rows) * LOUPE_SCALE;
+    const w = cw * span + 18;
+    const h = ch + 12;
+    const x = Math.max(4, Math.min(window.innerWidth - w - 4, fingerX - w / 2));
+    const above = fingerY - 56 - h;
+    const y = above >= 4 ? above : fingerY + 56;
+    loupe = { ...loupeView(line, pickRange, at, term.cols, span), x, y, cw, ch, font: `${(term.options.fontSize ?? 14) * LOUPE_SCALE}px` };
+  }
   // How far the finger is from the character it moves: kept while dragging,
   // so the end goes where the finger goes, not where it covers the grip.
   let aim = { x: 0, y: 0 };
@@ -992,12 +1013,15 @@
     e.preventDefault();
     e.stopPropagation();
     const at = cellAt(e.touches[0]!.clientX - aim.x, e.touches[0]!.clientY - aim.y);
-    if (at) selectRange(anchor, at);
+    if (!at) return;
+    selectRange(anchor, at);
+    showLoupe(e.touches[0]!.clientX, e.touches[0]!.clientY, at);
   }
   function dropGrip(e: TouchEvent) {
     if (!dragEnd) return;
     e.stopPropagation();
     dragEnd = null;
+    loupe = null;
     // Shown again once the touch is over, whatever xterm did with it.
     setTimeout(showPick, 60);
   }
@@ -1026,6 +1050,7 @@
     pickRange = null;
     handles = null;
     dragEnd = null;
+    loupe = null;
     term?.clearSelection();
     picked = false;
     selecting = false;
@@ -1108,6 +1133,7 @@
         selecting = true;
         glide++;
         selectWord(at);
+        showLoupe(x, y, at);
         navigator.vibrate?.(10);
       }, LONG_PRESS_MS);
     }
@@ -1422,7 +1448,10 @@
     if (selecting && anchor && e.touches.length === 1) {
       e.preventDefault();
       const at = cellAt(e.touches[0]!.clientX, e.touches[0]!.clientY);
-      if (at) selectRange(anchor, at);
+      if (at) {
+        selectRange(anchor, at);
+        showLoupe(e.touches[0]!.clientX, e.touches[0]!.clientY, at);
+      }
       return;
     }
     if (pickTimer && e.touches.length === 1 && swipe && Math.hypot(e.touches[0]!.clientX - swipe.x, e.touches[0]!.clientY - swipe.y) > 8) cancelHold();
@@ -1461,6 +1490,7 @@
       // terminal is tapped. No click after it (xterm would clear it).
       e.preventDefault();
       selecting = false;
+      loupe = null;
       swipe = null;
       // Shown again once the touch is over, whatever xterm did with it.
       setTimeout(showPick, 60);
@@ -1518,6 +1548,13 @@
       <button class="btn small" onclick={() => term && selectRange({ col: 0, row: 0 }, { col: term.cols - 1, row: term.buffer.active.length - 1 })}><Icon name="check" size={16} /> {t('term.selectAll')}</button>
       <button class="btn small" onclick={pasteHere}><Icon name="clipboard" size={16} /> {t('term.paste')}</button>
       <button class="icon-btn" aria-label={t('common.close')} title={t('common.close')} onclick={clearPick}><Icon name="close" size={16} /></button>
+    </div>
+  {/if}
+  {#if loupe}
+    <!-- What the finger covers, above it; for the eye only (the selection itself is read out by the bar). -->
+    <div class="loupe" style:left="{loupe.x}px" style:top="{loupe.y}px" style:font-size={loupe.font} style:line-height="{loupe.ch}px" aria-hidden="true" data-testid="term-loupe">
+      {#each loupe.runs as r, i (i)}<span class:sel={r.sel}>{#each r.chars as c, j (j)}<b style:width="{c.cells * loupe.cw}px">{c.ch}</b>{/each}</span>{/each}
+      <i class="mark" style:left="{8 + loupe.mark * loupe.cw}px"></i>
     </div>
   {/if}
   {#if picked && !selecting && handles}
@@ -1717,6 +1754,36 @@
   }
   /* A drop under each end of the selection; the box around it is what the
      finger takes (bigger than what shows). */
+  .loupe {
+    position: fixed;
+    z-index: 30;
+    padding: 6px 8px;
+    white-space: pre;
+    font-family: var(--mono);
+    color: var(--text);
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+    pointer-events: none;
+  }
+  .loupe b {
+    display: inline-block;
+    overflow: hidden;
+    font-weight: inherit;
+    text-align: center;
+  }
+  .loupe .sel {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .loupe .mark {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--accent);
+  }
   .grip {
     position: absolute;
     z-index: 4;

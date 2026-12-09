@@ -43,6 +43,28 @@ class HeldFiles {
         return b.joinToString("") { "%02x".format(it) }
     }
 
+    // Shares still being read (off the screen's thread, audit 2026-11-23 A7): the page's list waits
+    // for them. On the main thread only.
+    private var reading = 0
+    private val afterReading = ArrayList<() -> Unit>()
+
+    fun readingStarts() {
+        reading++
+    }
+
+    fun readingDone() {
+        if (reading > 0) reading--
+        if (reading > 0) return
+        val now = afterReading.toList()
+        afterReading.clear()
+        for (f in now) f()
+    }
+
+    /** Runs [f] once no share is being read: at once when none is. */
+    fun whenRead(f: () -> Unit) {
+        if (reading == 0) f() else afterReading.add(f)
+    }
+
     fun add(h: Held): Held {
         items[h.token] = h
         return h

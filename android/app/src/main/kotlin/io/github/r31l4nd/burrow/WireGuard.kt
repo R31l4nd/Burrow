@@ -133,6 +133,16 @@ class WireGuard(private val context: Context) {
     fun use(id: String) = users.use(id)
     fun done(id: String) = users.done(id)
 
+    /**
+     * Up for [id] (a direct session, a forward): counted as using it before it starts, so a
+     * decision "at home" meanwhile leaves it up. Counted only once it was connected, the tunnel
+     * could go down under the connection being made (audit 2026-11-23 A5). Not up: not counted.
+     */
+    fun startFor(id: String): Boolean {
+        users.use(id)
+        return start().also { if (!it) users.done(id) }
+    }
+
     @Synchronized
     fun start(): Boolean {
         if (tunnel != null) return true
@@ -232,7 +242,7 @@ class WireGuard(private val context: Context) {
         authSet = true
         java.net.Authenticator.setDefault(object : java.net.Authenticator() {
             override fun getPasswordAuthentication(): java.net.PasswordAuthentication? {
-                if (!localProxyAsks(requestorType == RequestorType.PROXY, requestingSite, requestingHost)) return null
+                if (!localProxyAsks(requestorType == RequestorType.PROXY, requestingSite, requestingHost, requestingPort, proxyPort)) return null
                 val (u, s) = credentialsFor("127.0.0.1", requestingPrompt) ?: return null
                 return java.net.PasswordAuthentication(u, s.toCharArray())
             }
@@ -377,8 +387,10 @@ class WireGuard(private val context: Context) {
          * proxy's secret: the proxy (not a site) asking, from this phone itself.
          * The realm is checked after (credentialsFor).
          */
-        fun localProxyAsks(proxy: Boolean, site: java.net.InetAddress?, host: String?): Boolean =
-            proxy && (site?.isLoopbackAddress == true || host == "127.0.0.1" || host == "localhost")
+        fun localProxyAsks(proxy: Boolean, site: java.net.InetAddress?, host: String?, port: Int, proxyPort: Int): Boolean =
+            // The tunnel's own proxy: on this phone and on its port. Another program's proxy on the phone
+            // asking in the same words got the secret too (audit 2026-11-23 A4).
+            proxy && port == proxyPort && (site?.isLoopbackAddress == true || host == "127.0.0.1" || host == "localhost")
 
         /**
          * Burrow itself answers at [origin]: its own /healthz, not a proxy's 403 or a login page

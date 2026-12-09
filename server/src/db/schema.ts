@@ -549,6 +549,8 @@ export const hostPackages = sqliteTable('host_packages', {
   hostId: integer('host_id').primaryKey(),
   checkedAt: integer('checked_at').notNull(),
   report: text('report').notNull(),
+  /** The last check that read the list, while a failed one is the stored one (0051). */
+  lastOk: text('last_ok'),
 });
 
 export const hostSmartHistory = sqliteTable('host_smart_history', {

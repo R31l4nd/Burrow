@@ -66,16 +66,6 @@ export function undoCheck(box: HTMLInputElement, on: boolean): void {
 /** why: what asks, when it is not something the person just pressed (the app's key at its start). */
 export const stepUp = $state<{ open: boolean; resolve: ((ok: boolean) => void) | null; why: string | null }>({ open: false, resolve: null, why: null });
 
-/** fn's step-up, if it needs one, says why (it was not asked for by a press). */
-export async function stepUpBecause<T>(why: string, fn: () => Promise<T>): Promise<T> {
-  stepUp.why = why;
-  try {
-    return await fn();
-  } finally {
-    stepUp.why = null;
-  }
-}
-
 let pending: Promise<boolean> | null = null;
 
 /**
@@ -85,8 +75,18 @@ let pending: Promise<boolean> | null = null;
  * second request cancelled the first one's dialog and that one failed with
  * "step up required" even though the user confirmed.
  */
-export function requestStepUp(): Promise<boolean> {
-  pending ??= new Promise<boolean>((resolve) => {
+/**
+ * [why]: the request's own reason, when no press asked for it. It goes with the request: set for
+ * as long as the work ran, a press's step-up meanwhile showed the app key's reason (audit
+ * 2026-11-23 W9). Requests sharing one dialog with different reasons: the dialog's own words.
+ */
+export function requestStepUp(why: string | null = null): Promise<boolean> {
+  if (pending) {
+    if (stepUp.why !== why) stepUp.why = null;
+    return pending;
+  }
+  stepUp.why = why;
+  pending = new Promise<boolean>((resolve) => {
     stepUp.resolve = resolve;
     stepUp.open = true;
   }).finally(() => {

@@ -30,6 +30,18 @@ drop_untagged() {
   done
 }
 
+# What the test containers may take of this machine, which runs other work
+# too (2026-12-09: the test runs took too much of it). Each can be raised for
+# one run (TEST_APP_MEMORY=4g ...). Never more cores than the machine has.
+cores() { local n; n="$(nproc)"; [ "$1" -gt "$n" ] && echo "$n" || echo "$1"; }
+# Burrow under test: as compose.yaml runs it (2g, 512 processes), two cores.
+APP_LIMITS=(--memory "${TEST_APP_MEMORY:-2g}" --cpus "$(cores "${TEST_APP_CPUS:-2}")" --pids-limit 512)
+# The stand-ins: test sshds, the fake LLM and sign-on provider, forwarders,
+# the registry, ntfy and the mail server.
+HELPER_LIMITS=(--memory "${TEST_HELPER_MEMORY:-1g}" --cpus "$(cores "${TEST_HELPER_CPUS:-1}")")
+# What runs the tests or builds (Playwright's browsers, vitest, gradle): half this machine.
+RUNNER_LIMITS=(--memory "${TEST_RUNNER_MEMORY:-6g}" --cpus "$(cores "${TEST_RUNNER_CPUS:-4}")")
+
 # docker_filter NAME DIR: this machine's Docker as a test sshd with the real
 # docker CLI may see it, its tests' own containers only
 # (server/test/sshd/docker-filter.mjs), on DIR/docker.sock. The sshd mounts
@@ -41,7 +53,7 @@ docker_filter() {
   node="$(grep -oE 'node:[^"]+' "$root/scripts/node.sh" | head -1)"
   mkdir -p "$dir"
   docker rm -fv "$name" >/dev/null 2>&1 || true
-  docker run -d --label burrow.ignore=true --name "$name" --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
+  docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$name" --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
     --read-only --cap-drop ALL --security-opt no-new-privileges \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$dir":/filter -v "$root/server/test/sshd/docker-filter.mjs":/docker-filter.mjs:ro \
     -e DOCKER_FILTER_LOG="${DOCKER_FILTER_LOG:-}" "$node" node /docker-filter.mjs /var/run/docker.sock /filter/docker.sock >/dev/null

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The test package's own parts: another app's provider for the share tests (DeviceTest t3c). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="io.github.r31l4nd.burrow.SlowProvider"
+            android:authorities="io.github.r31l4nd.burrow.test.slow"
+            android:exported="true" />
+    </application>
+</manifest>

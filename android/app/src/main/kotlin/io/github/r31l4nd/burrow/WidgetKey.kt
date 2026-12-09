@@ -34,6 +34,13 @@ object WidgetKey {
         return Base64.encodeToString(store().getCertificate(ALIAS).publicKey.encoded, Base64.NO_WRAP)
     }
 
+    fun exists(): Boolean = store().containsAlias(ALIAS)
+
+    /** Gone with the server it was made for (audit 2026-11-23 A8). */
+    fun delete() {
+        runCatching { store().deleteEntry(ALIAS) }
+    }
+
     /** The header Burrow reads: "<deviceId>.<ms>.<signature>", or null without a key. */
     fun header(origin: String, deviceId: Long, now: Long): String? {
         val key = store().getKey(ALIAS, null) as? PrivateKey ?: return null

@@ -227,6 +227,7 @@ export class AlertEngine {
     const all = this.#allHosts();
     // A host deleted while it waited: forgotten.
     for (const id of this.#down.keys()) if (!all.some((h) => h.id === id)) this.#down.delete(id);
+    this.#prune(new Set(all.map((h) => h.id)));
     for (const h of all) {
       if (!logRules.some((r) => r.hostId === null || r.hostId === h.id)) continue;
       const list: Followed[] = [];
@@ -278,7 +279,7 @@ export class AlertEngine {
           // stderr ("Error response from daemon", "tail: cannot open"): not the log's lines; a rule
           // on "error" fired on them. A container's own lines carry docker's timestamp.
           if (exitLine(l.text) !== null) return;
-          if (!x.file) return void (splitTimestamp(l.text) || l.s === 'o' ? this.#onLine(hostId, x.container, x.project, l.text) : undefined);
+          if (!x.file) return void (splitTimestamp(l.text) || l.s === 'o' ? this.onLine(hostId, x.container, x.project, l.text) : undefined);
           if (l.s === 'e') return;
           // A file that is the container's own output: its lines come through the container's log.
           if (l.text.trim() === OUTPUT_MARK) return;
@@ -441,7 +442,8 @@ export class AlertEngine {
     }
   }
 
-  #onLine(hostId: number, container: string, project: string | null, raw: string): void {
+  /** One line of a container's log (public for the tests). */
+  onLine(hostId: number, container: string, project: string | null, raw: string): void {
     const split = splitTimestamp(raw);
     this.#check(hostId, container, container, project, split?.ts ?? new Date(this.ctx.now()).toISOString(), split?.text ?? raw);
   }
@@ -498,6 +500,29 @@ export class AlertEngine {
   }
 
   readonly #retriedAt = new Map<number, number>();
+
+  /**
+   * What is kept per host, rule and alert goes with them: a deleted host's event judge, error
+   * counts past their window or of a rule gone, a retry time past the bundle's minutes. The maps
+   * only grew (audit 2026-11-23 F13).
+   */
+  #prune(hostIds: Set<number>): void {
+    const now = this.ctx.now();
+    for (const id of this.#judges.keys()) if (!hostIds.has(id)) this.#judges.delete(id);
+    const rules = new Map(this.rules().map((r) => [r.id, r]));
+    for (const [key, times] of this.#errors) {
+      const [ruleId, hostId] = key.split(':').map(Number);
+      const r = rules.get(ruleId!);
+      const window = (r?.windowMinutes ?? 0) * 60_000;
+      if (!r?.enabled || r.kind !== 'rate' || !hostIds.has(hostId!) || !times.some((t) => now - t < window)) this.#errors.delete(key);
+    }
+    for (const [id, at] of this.#retriedAt) if (now - at >= BUNDLE_MS) this.#retriedAt.delete(id);
+  }
+
+  /** For the tests: how much is kept per host, rule and alert. */
+  memory(): { judges: number; errors: number; retried: number } {
+    return { judges: this.#judges.size, errors: this.#errors.size, retried: this.#retriedAt.size };
+  }
 
   /** Stores an alert (or adds to the one of the last ten minutes of the same kind) and pushes it. */
   async fire(rule: AlertRule, hostId: number, container: string, title: string, detail: string | null, at: string): Promise<void> {

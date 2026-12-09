@@ -79,12 +79,14 @@ class WireGuardRulesTest {
     /** The app's own requests answer only a proxy on this phone itself; a site never gets a password from them. */
     @Test
     fun theSecretIsOfferedOnlyToAProxyOnThePhone() {
-        assertTrue(WireGuard.localProxyAsks(true, InetAddress.getByName("127.0.0.1"), "127.0.0.1"))
-        assertTrue(WireGuard.localProxyAsks(true, null, "localhost"))
-        assertTrue(WireGuard.localProxyAsks(true, InetAddress.getByName("::1"), null))
-        assertFalse("a site asking", WireGuard.localProxyAsks(false, InetAddress.getByName("127.0.0.1"), "127.0.0.1"))
-        assertFalse("a proxy elsewhere", WireGuard.localProxyAsks(true, InetAddress.getByName("192.0.2.1"), "proxy.example"))
-        assertFalse(WireGuard.localProxyAsks(true, null, null))
+        assertTrue(WireGuard.localProxyAsks(true, InetAddress.getByName("127.0.0.1"), "127.0.0.1", 41000, 41000))
+        assertTrue(WireGuard.localProxyAsks(true, null, "localhost", 41000, 41000))
+        assertTrue(WireGuard.localProxyAsks(true, InetAddress.getByName("::1"), null, 41000, 41000))
+        assertFalse("a site asking", WireGuard.localProxyAsks(false, InetAddress.getByName("127.0.0.1"), "127.0.0.1", 41000, 41000))
+        assertFalse("a proxy elsewhere", WireGuard.localProxyAsks(true, InetAddress.getByName("192.0.2.1"), "proxy.example", 41000, 41000))
+        assertFalse(WireGuard.localProxyAsks(true, null, null, 41000, 41000))
+        // Another program's proxy on the phone, on a port of its own (audit 2026-11-23 A4).
+        assertFalse("another proxy on the phone", WireGuard.localProxyAsks(true, InetAddress.getByName("127.0.0.1"), "127.0.0.1", 8080, 41000))
     }
 
     /** At home or away: Burrow's own /healthz answer is Burrow reachable; another answer, silence or no server is not. */

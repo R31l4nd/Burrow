@@ -4,7 +4,6 @@ import { android } from './android.js';
 import { get, newAccount, post, put } from './api.js';
 import { dropAll } from './termpool.js';
 import { t } from './i18n/index.svelte.js';
-import { stepUpBecause } from './ui.svelte.js';
 import { signedInAgain } from './dial.js';
 import { forgetSeen } from './lastseen.js';
 
@@ -129,7 +128,7 @@ export async function syncDirectRoute(): Promise<void> {
   try {
     const { publicKey } = await android.sshPublicKey();
     // A changed key needs a fresh step-up (the server asks only then): at the app's start, unasked, so it says why.
-    await stepUpBecause(t('stepup.whyDirectKey'), () => put('/api/account/devices/current/ssh-key', { publicKey }));
+    await put('/api/account/devices/current/ssh-key', { publicKey }, t('stepup.whyDirectKey'));
     await android.syncDirect();
   } catch {
     // Next time.

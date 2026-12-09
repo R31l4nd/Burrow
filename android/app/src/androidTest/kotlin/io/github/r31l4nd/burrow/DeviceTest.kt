@@ -257,6 +257,65 @@ class DeviceTest : WebTestBase() {
         ctx.contentResolver.delete(uri, null, null)
     }
 
+    /**
+     * The screen made anew (a turn, a fold, a theme change) with the share it was opened with:
+     * taken once, not again on every new screen (audit 2026-11-23 A6).
+     */
+    @Test
+    fun t3b_aShareIsTakenOnceAlsoWhenTheScreenIsMadeAnew() {
+        app.held.clear()
+        val name = "again-${Random.nextInt(100000)}.txt"
+        val uri = ctx.contentResolver.insert(
+            android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/plain")
+                put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/BurrowTest")
+            },
+        )!!
+        ctx.contentResolver.openOutputStream(uri)!!.use { it.write("again".toByteArray()) }
+        val intent = Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+                val web = main(scenario)
+                waitJs(web, "location.hash.startsWith('#/share')")
+                waitUntil("the share held") { app.held.list(HeldFiles.Kind.SHARED).size == 1 }
+                scenario.recreate()
+                Thread.sleep(2500)
+                assertEquals("taken once", 1, app.held.list(HeldFiles.Kind.SHARED).size)
+            }
+        } finally {
+            app.held.clear()
+            ctx.contentResolver.delete(uri, null, null)
+        }
+    }
+
+    /**
+     * Another app slow to say what it shares (a cloud app fetching the file's details): the app
+     * opens all the same, the files come when they are read. Read on the screen's own thread, the
+     * app hung meanwhile, "not responding" at worst (audit 2026-11-23 A7).
+     */
+    @Test
+    fun t3c_aSlowShareDoesNotHoldTheScreenUp() {
+        app.held.clear()
+        val uri = android.net.Uri.parse("content://${SlowProvider.AUTHORITY}/slow-${Random.nextInt(100000)}.txt")
+        val intent = Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
+        val started = android.os.SystemClock.elapsedRealtime()
+        try {
+            ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+                val took = android.os.SystemClock.elapsedRealtime() - started
+                assertTrue("the screen up in ${took} ms, not after the other app's ${SlowProvider.DELAY_MS} ms", took < SlowProvider.DELAY_MS - 1000)
+                val web = main(scenario)
+                waitJs(web, "location.hash.startsWith('#/share')")
+                waitUntil("the slow share held", 20_000) { app.held.list(HeldFiles.Kind.SHARED).size == 1 }
+                val upload = tr("share.upload", "n" to 1)
+                waitJs(web, "[...document.querySelectorAll('button')].some(b => b.textContent.includes(${org.json.JSONObject.quote(upload)}) && !b.disabled)", 30_000)
+            }
+        } finally {
+            app.held.clear()
+        }
+    }
+
     @Test
     fun t4_openWithBringsEditsBack() {
         Intents.init()

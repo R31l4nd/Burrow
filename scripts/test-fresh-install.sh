@@ -57,7 +57,7 @@ ssh_pwauth: true
 CLOUD
 printf 'instance-id: burrow-fresh\nlocal-hostname: fresh\n' > "$WORK/meta-data"
 rebuild burrow-vm scripts/vm
-docker run -d --label burrow.ignore=true --name "$NAME" --device /dev/kvm -v "$WORK":/work -v "$CACHE":/cache:ro burrow-vm sleep infinity >/dev/null
+docker run -d --label burrow.ignore=true --memory 7g --cpus "$(cores 4)" --name "$NAME" --device /dev/kvm -v "$WORK":/work -v "$CACHE":/cache:ro burrow-vm sleep infinity >/dev/null
 docker exec "$NAME" sh -c '
   cd /work
   genisoimage -quiet -output seed.iso -volid cidata -joliet -rock user-data meta-data

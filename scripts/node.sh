@@ -10,6 +10,8 @@
 #
 # NODE_IMAGE must match the FROM line in the Dockerfile; scripts/gate.sh checks it.
 set -euo pipefail
+# shellcheck source=scripts/docker-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/docker-lib.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NODE_IMAGE="node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4"
 
@@ -24,7 +26,7 @@ if ! docker volume inspect "$CACHE" >/dev/null 2>&1; then
   docker run --rm --label burrow.ignore=true --user 0:0 -v "$CACHE":/npm-cache "$NODE_IMAGE" chown "$(id -u):$(id -g)" /npm-cache
 fi
 
-exec docker run --rm --label burrow.ignore=true "${TTY[@]}" \
+exec docker run --rm --label burrow.ignore=true "${RUNNER_LIMITS[@]}" "${TTY[@]}" \
   --user "$(id -u):$(id -g)" \
   --network "${NODE_NETWORK:-host}" \
   -e HOME=/tmp/home -e npm_config_cache=/npm-cache -e CI="${CI:-}" \

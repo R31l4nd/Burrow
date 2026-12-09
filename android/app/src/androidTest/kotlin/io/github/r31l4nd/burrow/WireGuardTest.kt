@@ -351,6 +351,35 @@ class WireGuardTest : WebTestBase() {
         }
     }
 
+    /**
+     * A direct session or forward started through the tunnel counts as using it from the start: a
+     * decision "at home" while it connects leaves the tunnel up. Counted once connected, the tunnel
+     * could go down under the connection being made (audit 2026-11-23 A5).
+     */
+    @Test
+    fun w6_aTunnelStartedForASessionStaysUpAtHome() {
+        val wg = app.wireguard
+        wg.remove()
+        assertEquals(null, wg.save(conf))
+        wg.viaBurrow = false
+        wg.hosts = setOf("10.99.0.1")
+        val home = InstrumentationRegistry.getArguments().getString("origin")!!
+        try {
+            assertTrue(wg.startFor("session-w6"))
+            val done = CountDownLatch(1)
+            wg.decide(home) { done.countDown() }
+            assertTrue(done.await(20, TimeUnit.SECONDS))
+            assertTrue("still up for the session being made", wg.active)
+            // The session gone: at home, down.
+            wg.done("session-w6")
+            decide(home, expectUp = false)
+        } finally {
+            wg.done("session-w6")
+            wg.stop()
+            wg.remove()
+        }
+    }
+
     private fun decide(origin: String, expectUp: Boolean) {
         val done = CountDownLatch(1)
         var up: Boolean? = null

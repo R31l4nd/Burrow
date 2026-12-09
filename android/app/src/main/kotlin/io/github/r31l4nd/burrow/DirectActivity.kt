@@ -294,7 +294,7 @@ class DirectActivity : AppCompatActivity() {
                     val wg = (application as BurrowApp).wireguard
                     val address = h.getString("address")
                     val carried = wg.configured && address.lowercase() in wg.hosts
-                    var viaWg = carried && !reachable(address, h.getInt("port")) && wg.start()
+                    var viaWg = carried && !reachable(address, h.getInt("port")) && wg.startFor(id)
                     val open = { through: Boolean -> DirectSsh.connect(
                         id, address, h.getInt("port"), h.getString("username"), known(h), cols, rows, charset,
                         sockets = if (through) wg.socketFactory() else null,
@@ -315,11 +315,14 @@ class DirectActivity : AppCompatActivity() {
                     ) }
                     var r = open(viaWg)
                     // Straight, another network's machine answered at this address: through the tunnel (A3-AND-06).
-                    if (DirectPath.tryTunnelAfter(r is DirectSsh.Connected.HostKey, viaWg, carried) && wg.start()) {
+                    if (DirectPath.tryTunnelAfter(r is DirectSsh.Connected.HostKey, viaWg, carried) && wg.startFor(id)) {
                         viaWg = true
                         r = open(true)
                     }
-                    if (r !is DirectSsh.Connected.Ok) backlogs.remove(id)
+                    if (r !is DirectSsh.Connected.Ok) {
+                        backlogs.remove(id)
+                        wg.done(id)
+                    }
                     when (r) {
                         is DirectSsh.Connected.Ok -> {
                             if (!life.keep(r.ssh, { it.close() }) { sessions[id] = it to charset }) throw IllegalStateException("the direct screen was closed")
@@ -354,7 +357,7 @@ class DirectActivity : AppCompatActivity() {
                     val wg = (application as BurrowApp).wireguard
                     val address = h.getString("address")
                     val carried = wg.configured && address.lowercase() in wg.hosts
-                    var viaWg = carried && !reachable(address, h.getInt("port")) && wg.start()
+                    var viaWg = carried && !reachable(address, h.getInt("port")) && wg.startFor(id)
                     val open = { through: Boolean -> DirectSsh.connect(
                         id, address, h.getInt("port"), h.getString("username"), known(h), 80, 24, Charsets.UTF_8,
                         sockets = if (through) wg.socketFactory() else null,
@@ -364,10 +367,11 @@ class DirectActivity : AppCompatActivity() {
                         forwardTo = targetHost to targetPort,
                     ) }
                     var r = open(viaWg)
-                    if (DirectPath.tryTunnelAfter(r is DirectSsh.Connected.HostKey, viaWg, carried) && wg.start()) {
+                    if (DirectPath.tryTunnelAfter(r is DirectSsh.Connected.HostKey, viaWg, carried) && wg.startFor(id)) {
                         viaWg = true
                         r = open(true)
                     }
+                    if (r !is DirectSsh.Connected.Forwarding) wg.done(id)
                     when (r) {
                         is DirectSsh.Connected.Forwarding -> {
                             if (!life.keep(r.forward, { it.close() }) { forwards[id] = it to h.getString("name") }) throw IllegalStateException("the direct screen was closed")

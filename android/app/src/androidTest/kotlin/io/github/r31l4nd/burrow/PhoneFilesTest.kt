@@ -193,7 +193,9 @@ class PhoneFilesTest : WebTestBase() {
 
             val askDelete = { n: String ->
                 js(web, "${rowOf(n)}.querySelector('[data-testid=phone-menu]').click()")
-                waitJs(web, "document.querySelector('[data-testid=phone-delete]') && document.querySelector('[data-testid=phone-delete]').offsetParent !== null")
+                // Shown and pressable: off while the page reads the folder again after the delete before
+                // (a click on it then did nothing, and no question came: seen 2026-12-09).
+                waitJs(web, "document.querySelector('[data-testid=phone-delete]') && document.querySelector('[data-testid=phone-delete]').offsetParent !== null && !document.querySelector('[data-testid=phone-delete]').disabled")
                 js(web, "document.querySelector('[data-testid=phone-delete]').click()")
             }
             askDelete("Kept")

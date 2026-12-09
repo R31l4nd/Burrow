@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ConnectResult, Host, PathEntry, ServerMessage, ShellState, TerminalSessionInfo } from '@burrow/shared';
+import type { ConnectResult, Host, PathEntry, RunResult, ServerMessage, ShellState, TerminalSessionInfo } from '@burrow/shared';
 import { makeApp, openTerminal, setupAdmin, waitForText, type TestApp, type WsClient } from '../helpers.js';
 
 // Shell integration, history capture and completion helpers against the
@@ -142,6 +142,22 @@ describe('with the shell integration', () => {
     c.send({ t: 'input', d: '\r' });
     await expect.poll(async () => history(tmuxHost)).toContain('echo inside-tmux');
     await t.json('DELETE', `/api/terminal/sessions/${s.id}`);
+  });
+
+  it('inside tmux the first prompt is integrated too, also when the attach comes late: its escape sequences went to no client and were lost (gate flake 2026-12-08)', async () => {
+    const tmuxHost = await addHost('auto', 'integrated-tmux-late');
+    const sh = async (command: string) => expect((await t.json<RunResult[]>('POST', '/api/snippets/run', { hostIds: [tmuxHost.id], command }))[0]).toMatchObject({ exitCode: 0 });
+    // A tmux whose attach starts late, as on a slow host: the shell's first prompt comes before it.
+    await sh(`printf '#!/bin/sh\\nfor a; do [ "$a" = attach-session ] && sleep 2; done\\nexec /usr/bin/tmux "$@"\\n' > /tmp/late-tmux && echo burrow-test-password | sudo -S install -m 755 /tmp/late-tmux /usr/local/bin/tmux`);
+    try {
+      const { c, s } = await openSession(tmuxHost);
+      expect(s.mode).toBe('tmux');
+      // Nothing typed: no prompt but the first.
+      await waitShell(c, (x) => x.integration && x.atPrompt && !!x.prompt, 8_000);
+      await t.json('DELETE', `/api/terminal/sessions/${s.id}`);
+    } finally {
+      await sh('echo burrow-test-password | sudo -S rm -f /usr/local/bin/tmux /tmp/late-tmux');
+    }
   });
 
   it('uninstalls cleanly', async () => {

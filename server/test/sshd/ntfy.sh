@@ -2,13 +2,15 @@
 # server/test/sshd/ntfy.sh up|down - a throwaway ntfy server on this
 # machine's localhost:${NTFY_PORT:-5002}, for the push tests.
 set -euo pipefail
+# shellcheck source=scripts/docker-lib.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/scripts/docker-lib.sh"
 PORT="${NTFY_PORT:-5002}"
 NAME="${NTFY_CONTAINER:-burrowtest-ntfy}"
 NTFY="binwiederhier/ntfy:latest@sha256:ca35419d29a834824db2440fa9320897fbe40b026c5fc2360c76ed3501b5e716"
 case "${1:-}" in
   up)
     docker rm -fv "$NAME" >/dev/null 2>&1 || true
-    docker run -d --label burrow.ignore=true --name "$NAME" -p "127.0.0.1:${PORT}:80" "$NTFY" serve >/dev/null
+    docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$NAME" -p "127.0.0.1:${PORT}:80" "$NTFY" serve >/dev/null
     for _ in $(seq 1 50); do
       curl -fs "http://127.0.0.1:${PORT}/v1/health" >/dev/null 2>&1 && break
       sleep 0.2
