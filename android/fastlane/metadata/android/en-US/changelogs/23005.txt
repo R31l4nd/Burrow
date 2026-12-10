@@ -1,0 +1,1 @@
+Firefox with the FUTO keyboard: a correction replaces the word typed in the terminal instead of coming after it.

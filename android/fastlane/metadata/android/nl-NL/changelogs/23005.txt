@@ -1,0 +1,1 @@
+Firefox met het FUTO-toetsenbord: een correctie vervangt het getypte woord in de terminal, in plaats van erachter te komen.

@@ -86,6 +86,44 @@ test('laptop and phone share one session that survives closing the tab', async (
   await phoneCtx.close();
 });
 
+test("the terminal's font coming after the terminal opened: measured again, no line runs past the right edge (2026-12-10)", async ({ page }) => {
+  // As on Windows on a first visit or after an update: IBM Plex Mono comes a moment late, and the
+  // stand-in until then (Consolas there) is narrower. Here a narrow stand-in of our own.
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/ibm-plex-mono-latin-*.woff2', async (route) => (await held, route.continue()));
+  await page.addInitScript(() => {
+    const style = document.createElement('style');
+    style.textContent = "@font-face { font-family: 'Narrow stand-in'; src: local('Liberation Mono'); size-adjust: 80%; } :root { --mono: 'IBM Plex Mono', 'Narrow stand-in', monospace !important; }";
+    document.documentElement.appendChild(style);
+  });
+  await signIn(page);
+  const hostId = await page.evaluate(async () => ((await (await fetch('/api/hosts')).json()) as { id: number; name: string }[]).find((h) => h.name === 'test-sshd')!.id);
+  const s = await page.evaluate((id) => fetch('/api/terminal/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostId: id, tmux: 'never' }) }).then((r) => r.json() as Promise<{ id: string }>), hostId);
+  try {
+    await page.goto(`/#/term/${s.id}`);
+    await expect(screen(page)).toContainText('$');
+    // The font arrives.
+    release();
+    await page.evaluate(() => document.fonts.load('15px "IBM Plex Mono"'));
+    await page.waitForTimeout(500);
+    // A line as wide as the shell thinks the terminal is.
+    await type(page, 'clear; printf "%${COLUMNS}s" | tr " " x; echo');
+    const row = page.locator('[data-testid=terminal] .xterm-rows > div').filter({ hasText: /^x{20,}$/ }).first();
+    await expect(row).toBeVisible();
+    const over = await row.evaluate((r) => {
+      const range = document.createRange();
+      range.selectNodeContents(r);
+      const box = r.closest('[data-testid=terminal]')!.getBoundingClientRect();
+      return Math.round(range.getBoundingClientRect().right - box.right);
+    });
+    expect(over).toBeLessThanOrEqual(0);
+  } finally {
+    release();
+    await page.evaluate((id) => fetch(`/api/terminal/sessions/${id}`, { method: 'DELETE' }), s.id);
+  }
+});
+
 test('snippets with a variable run in the terminal and on several hosts', async ({ page }) => {
   await signIn(page);
   // Snippets moved from the main bar to Settings (and the terminal's snippet button).

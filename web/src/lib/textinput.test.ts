@@ -197,6 +197,49 @@ describe('the keyboard app after a real key', () => {
     }
   });
 
+  it('FUTO in Firefox: letters as real keys, then its correction of the word: the word is taken back and typed right, not put after it (report 2026-12-10-19-09-52-e1b7ae)', () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup('');
+      // The keyboard's own idea of the field, and of the word it is typing there.
+      let mine = '';
+      let word = '';
+      const key = (ch: string) => {
+        // A real key: xterm sends its character and cancels it, so the browser puts nothing in the field.
+        t.fire('keydown', { keyCode: ch.toUpperCase().charCodeAt(0), key: ch });
+        t.send(ch);
+        mine += ch;
+        word += ch;
+        vi.runAllTimers();
+      };
+      // The word replaced where the keyboard thinks it is, as the browser does it: clipped to the field.
+      const correct = (text: string, deleteFirst: boolean) => {
+        const start = Math.max(0, Math.min(t.ta.value.length, mine.length - word.length));
+        t.fire('keydown', { keyCode: 229, key: 'Process' });
+        if (deleteFirst) {
+          Object.assign(t.ta, { selectionStart: start, selectionEnd: t.ta.value.length });
+          t.fire('beforeinput', { inputType: 'deleteContentBackward', isComposing: false });
+          t.ta.value = t.ta.value.slice(0, start);
+          Object.assign(t.ta, { selectionStart: start, selectionEnd: start });
+          t.fire('input', { inputType: 'deleteContentBackward', isComposing: false });
+        }
+        t.fire('beforeinput', { inputType: 'insertText', data: text });
+        t.ta.value = t.ta.value.slice(0, start) + text;
+        Object.assign(t.ta, { selectionStart: t.ta.value.length, selectionEnd: t.ta.value.length });
+        t.fire('input', { inputType: 'insertText', data: text, isComposing: false });
+        mine = mine.slice(0, mine.length - word.length) + text;
+        word = '';
+      };
+      for (const ch of 'gti') key(ch);
+      correct('git ', false);
+      for (const ch of 'stauts') key(ch);
+      correct('status ', true);
+      expect(t.line()).toBe('git status ');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a paste over a selection takes the selection back first', () => {
     const t = setup('');
     t.typeApp('echo old');

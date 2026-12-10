@@ -10,7 +10,7 @@ export const softKeyboard = $state({ open: false });
  * Key bars (Esc, Ctrl, arrows) are for a finger: shown on a touch screen or
  * a narrow window, not on a computer with its own keyboard.
  */
-export const keyBars = $state({ show: true });
+export const keyBars = $state({ show: true, touch: true });
 
 let width = 0;
 let tallest = 0;
@@ -25,7 +25,8 @@ function measure(): void {
   }
   tallest = Math.max(tallest, h);
   softKeyboard.open = h < tallest - 120;
-  keyBars.show = navigator.maxTouchPoints > 0 || window.innerWidth < 900;
+  keyBars.touch = navigator.maxTouchPoints > 0;
+  keyBars.show = keyBars.touch || window.innerWidth < 900;
 }
 
 if (typeof window !== 'undefined') {

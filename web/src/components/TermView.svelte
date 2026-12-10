@@ -330,7 +330,14 @@
   // its size, so nothing else scrolls; the line typed on went under that row (report c2f122).
   $effect(() => {
     if (!wrapEl) return;
-    const ro = new ResizeObserver(() => followCursor());
+    const ro = new ResizeObserver(() => {
+      followCursor();
+      // The terminal's room with the row's (shown or not), less the row: the same either way, so
+      // keeping the row or not does not change it.
+      const next = wrapEl!.nextElementSibling;
+      const row = next instanceof HTMLElement && next.classList.contains('suggest') ? next.offsetHeight : 0;
+      roomy = wrapEl!.offsetHeight + row - (composeOne + 9) >= 160;
+    });
     ro.observe(wrapEl);
     return () => ro.disconnect();
   });
@@ -684,6 +691,18 @@
     xterm.unicode.activeVersion = '11';
     xterm.open(el);
     term = xterm;
+    // The letters' own font can come after the terminal measured them (a first visit, an update):
+    // measured with the stand-in (Consolas on Windows, narrower), each line ran past the right edge
+    // until the font size was changed (2026-12-10). Measured again, and fitted, once it is there.
+    const family = cssVar('--mono');
+    const font = `${xterm.options.fontSize}px ${family}`;
+    if (document.fonts && !document.fonts.check(font))
+      void document.fonts.load(font).then(() => {
+        if (term !== xterm) return;
+        xterm.options.fontFamily = 'monospace';
+        xterm.options.fontFamily = family;
+        refit(true);
+      });
     inflight = 0;
     waiting = [];
     fit = fitAddon;
@@ -953,8 +972,12 @@
   let wrapEl: HTMLDivElement | undefined = $state();
   // An empty row keeps its room while typing (report 19a340): on a phone only while the keyboard is
   // up. With it down nothing is typed or suggested, and the empty row took the terminal's room
-  // (report 58d667; a low panel's terminal squeezed under 140 px too).
-  const keepRow = $derived(!keyBars.show || softKeyboard.open);
+  // (report 58d667; a low panel's terminal squeezed under 140 px too). A computer's keyboard is
+  // always there, also in a window narrow enough for the key bar (report 60b0b5: it jumped), so
+  // there the row stays where the terminal keeps room beside it: in a low panel of a narrow
+  // window it took the terminal under 140 px (the 2.30.5 gate), and there it comes and goes.
+  let roomy = $state(true);
+  const keepRow = $derived((!keyBars.touch && roomy) || softKeyboard.open);
   let handles = $state<{ from: { x: number; y: number } | null; to: { x: number; y: number } | null } | null>(null);
   let dragEnd: 'from' | 'to' | null = null;
   function placeHandles() {

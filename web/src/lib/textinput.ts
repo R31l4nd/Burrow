@@ -151,7 +151,20 @@ export function attachTextInput(root: HTMLElement, textarea: HTMLTextAreaElement
     // character went missing ("echo hi" after Ctrl+U arrived as "cho hi").
     if (e.ctrlKey || e.altKey || e.metaKey || NAVIGATION.has(e.key)) return void startOver();
     // Another real key: xterm sends it. Whatever it does to the textarea is not typing.
-    setTimeout(() => (given = textarea.value));
+    const before = textarea.value;
+    setTimeout(() => {
+      // xterm sent the key's character and kept it out of the field (it cancels the key): put it
+      // in, so the field holds what the shell got. A keyboard app that types letters as keys (FUTO
+      // in Firefox) counts on them being there: its correction replaces the word where it thinks
+      // the word is, and with the field short of it the right word went after the wrong one
+      // (report 2026-12-10-19-09-52-e1b7ae).
+      if (textarea.value === before) {
+        if ([...e.key].length === 1) textarea.value += e.key;
+        else if (e.key === 'Backspace') textarea.value = [...textarea.value].slice(0, -1).join('');
+      }
+      given = textarea.value;
+      if (textarea.value.length > MAX_KEPT) startOver();
+    });
   };
   const onKeyPress = (e: KeyboardEvent) => {
     if (mine(e)) pressed = true;

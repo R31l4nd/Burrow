@@ -6,6 +6,18 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [2.30.5] - 2026-12-10
+
+### Fixed
+
+- Firefox on Android with FUTO: a correction or a picked word replaces the word typed, instead of coming after it. That keyboard types letters as keys, and its correction counts on them being in the terminal's hidden field; they now are.
+- On a computer with a narrow window (under 900 px, where the extra keys show) the terminal no longer jumps as suggestions come and go: their row keeps its room, as on a wide one.
+- On a computer the end of each line no longer runs past the terminal's right edge now and then: when the terminal's font arrives after the terminal opened (a first visit, after an update), the terminal measures it again and fits. Before, changing the font size put it right.
+
+### Verified
+
+- Each fix's test seen failing on the code before it, then passing: FUTO in Firefox as its report's recording showed it (letters as keys, then the correction where the keyboard thought the word was); a 759 px window without a touch screen; IBM Plex Mono held back with a narrower stand-in until the terminal was open. The gate, the Android app's test on an emulator, and a fresh install.
+
 ## [2.30.4] - 2026-12-09
 
 ### Added

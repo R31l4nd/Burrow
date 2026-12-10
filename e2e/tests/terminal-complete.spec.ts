@@ -124,6 +124,35 @@ test('completion with the shell integration, then AI text to command', async ({ 
   await page.getByTestId('confirm-ok').click();
 });
 
+test('a computer with a narrow window: the row of suggestions stays there too, the terminal does not jump as they come and go (report 2026-12-10-18-46-34-60b0b5)', async ({ page }) => {
+  await signIn(page);
+  const hostId = await page.evaluate(async () => ((await (await fetch('/api/hosts')).json()) as { id: number; name: string }[]).find((h) => h.name === 'test-sshd')!.id);
+  const s = await page.evaluate((id) => fetch('/api/terminal/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostId: id, tmux: 'never' }) }).then((r) => r.json() as Promise<{ id: string }>), hostId);
+  // As reported: a browser window narrower than 900 px (so the key bar shows), no touch screen.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 759, height: 794 });
+  try {
+    await page.goto(`/#/term/${s.id}`);
+    await expect(screen(page)).toContainText('$');
+    await expect(page.getByRole('toolbar', { name: 'Extra keys' })).toBeVisible();
+    const termHeight = () => page.getByTestId('terminal').evaluate((e) => Math.round(e.getBoundingClientRect().height));
+    // Nothing suggested yet: the row is there, empty.
+    await expect(page.getByTestId('suggestions')).toBeVisible();
+    await expect.poll(async () => { const at = await termHeight(); await page.waitForTimeout(400); return at === (await termHeight()); }).toBe(true);
+    const before = await termHeight();
+    await typeInTerminal(page, 'ech');
+    await expect(chips(page).first()).toBeVisible({ timeout: 10_000 });
+    expect(await termHeight()).toBe(before);
+    // Gone again: still as tall.
+    await page.keyboard.press('Control+U');
+    await expect(chips(page)).toHaveCount(0);
+    expect(await termHeight()).toBe(before);
+  } finally {
+    await page.setViewportSize(size);
+    await page.evaluate((id) => fetch(`/api/terminal/sessions/${id}`, { method: 'DELETE' }), s.id);
+  }
+});
+
 test('a command from history is offered once used often enough, as set in Settings (report 94c9eb)', async ({ page }) => {
   await signIn(page);
   const api = <T>(method: string, url: string, body?: unknown) =>
