@@ -6,7 +6,7 @@ set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/scripts/docker-lib.sh"
 PORT="${NTFY_PORT:-5002}"
 NAME="${NTFY_CONTAINER:-burrowtest-ntfy}"
-NTFY="binwiederhier/ntfy:latest@sha256:ca35419d29a834824db2440fa9320897fbe40b026c5fc2360c76ed3501b5e716"
+NTFY="binwiederhier/ntfy:latest@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559"
 case "${1:-}" in
   up)
     docker rm -fv "$NAME" >/dev/null 2>&1 || true

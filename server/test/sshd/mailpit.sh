@@ -8,7 +8,7 @@ set -euo pipefail
 SMTP="${MAILPIT_SMTP_PORT:-1025}"
 API="${MAILPIT_API_PORT:-8025}"
 NAME="${MAILPIT_CONTAINER:-burrowtest-mailpit}"
-MAILPIT="axllent/mailpit:latest@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e"
+MAILPIT="axllent/mailpit:latest@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d"
 case "${1:-}" in
   up)
     docker rm -fv "$NAME" >/dev/null 2>&1 || true

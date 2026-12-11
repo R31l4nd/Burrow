@@ -20,19 +20,19 @@ RepoType: git
 Repo: https://github.com/R31l4nd/Burrow.git
 
 Builds:
-  - versionName: 2.30.5
-    versionCode: 23005
-    commit: v2.30.5
+  - versionName: 2.30.6
+    versionCode: 23006
+    commit: v2.30.6
     subdir: android/app
     sudo:
       # Node for the direct route's page, which the app carries as assets.
-      - curl -fsSLo /tmp/node.tar.xz https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz
-      - echo "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb  /tmp/node.tar.xz" | sha256sum -c -
+      - curl -fsSLo /tmp/node.tar.xz https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
+      - echo "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  /tmp/node.tar.xz" | sha256sum -c -
       - tar -xJf /tmp/node.tar.xz -C /opt
-      - ln -s /opt/node-v24.22.3-linux-x64/bin/node /opt/node-v24.22.3-linux-x64/bin/npm /usr/local/bin/
+      - ln -s /opt/node-v24.24.0-linux-x64/bin/node /opt/node-v24.24.0-linux-x64/bin/npm /usr/local/bin/
       # Go for the app's own WireGuard (android/wg), bound with gomobile.
-      - curl -fsSLo /tmp/go.tgz https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
-      - echo "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  /tmp/go.tgz" | sha256sum -c -
+      - curl -fsSLo /tmp/go.tgz https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+      - echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  /tmp/go.tgz" | sha256sum -c -
       - tar -C /usr/local -xzf /tmp/go.tgz
       - GOPATH=/opt/gotools GOBIN=/usr/local/bin /usr/local/go/bin/go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e golang.org/x/mobile/cmd/gobind@v0.0.0-20260908204917-8b95e45f8d3e
     ndk: 30.0.16248370
@@ -51,5 +51,5 @@ UpdateCheckMode: Tags ^v[0-9.]+$
 # The version code is major*10000 + minor*100 + patch (android/app/build.gradle.kts),
 # not the version itself: the checker reads it from the tag's own build file.
 UpdateCheckData: android/version-code.txt|(\d+)|package.json|"version":\s*"(\d+\.\d+\.\d+)"
-CurrentVersion: 2.30.5
-CurrentVersionCode: 23005
+CurrentVersion: 2.30.6
+CurrentVersionCode: 23006

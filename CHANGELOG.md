@@ -6,6 +6,18 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [2.30.6] - 2026-12-11
+
+2.30.5 was tagged but not released: the CI's gate found the Go advisories below, published after the local gate ran. This release carries 2.30.5's fixes too.
+
+### Security
+
+- The Android app's WireGuard is built with Go 1.27.5 (net/http and encoding/json advisories, among them GO-2026-7038). The images the build and the tests run on moved to their newest digests, Node 24.24.0 among them.
+
+### Verified
+
+- The gate (govulncheck clean with Go 1.27.5), the Android app's test on an emulator, and a fresh install. The report schedule's test opens the report from the busy list also when the report was made before its progress showed (the CI's runs: that button seen, never pressed).
+
 ## [2.30.5] - 2026-12-10
 
 ### Fixed

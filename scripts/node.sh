@@ -13,7 +13,7 @@ set -euo pipefail
 # shellcheck source=scripts/docker-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/docker-lib.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-NODE_IMAGE="node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4"
+NODE_IMAGE="node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7"
 
 TTY=()
 [ -t 0 ] && [ -t 1 ] && TTY=(-it)

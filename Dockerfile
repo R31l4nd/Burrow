@@ -4,7 +4,7 @@
 # Node 24 on Debian 13 slim, pinned on digest (Debian 12 carried 52 HIGH or
 # CRITICAL advisories without a fix there, A3-OPS-10). The same image runs the dev
 # commands (scripts/node.sh); scripts/gate.sh checks that both agree.
-FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS deps
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS deps
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY shared/package.json shared/
@@ -28,7 +28,7 @@ RUN npm run build
 # image scan fail every few weeks (trivy, .trivyignore.yaml) although shfmt
 # opens no connection. Built for the target on the build's own platform; the
 # module's checksums are checked against Go's checksum database.
-FROM --platform=$BUILDPLATFORM golang:1.27-bookworm@sha256:b754301872c53d3dff666ec39e3fae971dc6f5ecd5a9b01fdefabbebb0f59901 AS shfmt
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS shfmt
 ARG TARGETARCH
 # renovate: datasource=github-releases depName=mvdan/sh extractVersion=^v(?<version>.+)$
 ARG SHFMT_VERSION=3.14.1
@@ -95,7 +95,7 @@ RUN set -eu; \
 
 # Production dependencies only, installed apart so the runtime image carries
 # no compilers, test tools or bundlers.
-FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS prod-deps
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY shared/package.json shared/
@@ -104,7 +104,7 @@ COPY web/package.json web/
 COPY e2e/package.json e2e/
 RUN npm ci --omit=dev --no-audit --no-fund -w @burrow/server -w @burrow/shared
 
-FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 # Which of Burrow's images this is: an untagged one left behind by a build is found by it (scripts/gate.sh, leftovers).
 LABEL burrow.image="app"
 ENV NODE_ENV=production \

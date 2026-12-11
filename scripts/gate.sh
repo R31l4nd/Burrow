@@ -233,7 +233,7 @@ check_image() {
   scan_image burrow:e2e
 }
 
-GO_IMAGE="golang:1.27-bookworm@sha256:b754301872c53d3dff666ec39e3fae971dc6f5ecd5a9b01fdefabbebb0f59901"
+GO_IMAGE="golang:1.27-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
 check_go() {
   local gw conf rc
   gw="$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')"

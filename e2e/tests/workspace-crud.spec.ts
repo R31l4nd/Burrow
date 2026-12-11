@@ -462,11 +462,13 @@ test('a report schedule: changed and deleted', async ({ page }) => {
   // Its progress, or, made quicker than that is seen (SSH without delayed ACKs, OPS-W-01), the report itself.
   const progress = page.getByTestId('report-progress').first();
   await expect(progress.or(page.getByRole('heading', { name: 'crud-schedule', level: 1 }))).toBeVisible({ timeout: 30_000 });
-  if (await progress.isVisible()) {
-    await page.getByRole('link', { name: 'Hosts' }).click();
-    await page.getByTestId('transfers-pill').click();
-    await page.getByTestId('report-progress-open').click({ timeout: 120_000 });
-  }
+  // Made that quickly, the busy pill has it done on the next page (the server keeps it a while):
+  // opened from there too, so its button is pressed either way (CI 2026-12-11: only seen, on a later
+  // screen, never pressed).
+  if (await progress.isVisible()) await page.getByRole('link', { name: 'Hosts' }).click();
+  else await page.goto('/#/hosts');
+  await page.getByTestId('transfers-pill').click();
+  await page.getByTestId('report-progress-open').click({ timeout: 120_000 });
   await expect(page).toHaveURL(/#\/reports\/\d+$/);
   await page.goto('/#/reports');
   await row.getByTestId('schedule-on').uncheck();

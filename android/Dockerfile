@@ -3,7 +3,7 @@
 #
 # Pinned by digest like the other images in this repo: a tag can be
 # re-published, and then the "same" build would silently build something else.
-FROM eclipse-temurin:21-jdk-noble@sha256:dc333cdac241f073941f043792f2a2f9b790bfe7cd98ef2843c08880986708de
+FROM eclipse-temurin:21-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1
 # Which of Burrow's images this is: an untagged one left behind by a build is found by it (scripts/gate.sh, leftovers).
 LABEL burrow.image="android-build"
 
@@ -56,8 +56,8 @@ RUN curl -sSL -o /tmp/gradle.zip "https://services.gradle.org/distributions/grad
 # with the SHA-256 from go.dev/dl; gomobile and gobind by version through
 # the module proxy (checked against sum.golang.org).
 ARG NDK_VERSION=30.0.16248370
-ARG GO_VERSION=1.27.4
-ARG GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+ARG GO_VERSION=1.27.5
+ARG GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 ARG GOMOBILE_VERSION=v0.0.0-20260908204917-8b95e45f8d3e
 RUN sdkmanager --install "ndk;${NDK_VERSION}" > /dev/null \
  && curl -sSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" \
