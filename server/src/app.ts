@@ -426,7 +426,10 @@ export async function buildApp(deps: AppDeps): Promise<BurrowApp> {
   registerProxmoxRoutes(app, ctx, files);
   const ops = new OpRunner(ctx, files);
   const updates = new UpdateChecker(ctx, files, (id) => docker.poll(id), undefined, deps.updateScope ?? ((image) => !config.updateCheckExclude?.test(image)));
-  const updater = new Updater(ctx, docker, ops, updates, { ...DEFAULT_UPDATER, ...deps.updater });
+  // BURROW_UPDATE_SETTLE_SECONDS=<n>: how long a stack is watched after a deploy or update, for the
+  // e2e tests (each such wait was 60 s, the docker lane's longest test 11 minutes, audit 2026-12-15 A9).
+  const settle = Number(process.env.BURROW_UPDATE_SETTLE_SECONDS);
+  const updater = new Updater(ctx, docker, ops, updates, { ...DEFAULT_UPDATER, ...(settle > 0 ? { settleMs: settle * 1000 } : {}), ...deps.updater });
   registerManageRoutes(app, ctx, { monitor: docker, pool: files, runner: ops, checker: updates, updater, terminals, sockets: dockerSockets, access: fileGuard });
   updater.start();
   migrateNtfySetting(ctx);

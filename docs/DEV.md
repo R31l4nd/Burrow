@@ -58,6 +58,9 @@ first, and each one found becomes an automatic check.
 
 What the tests must reach, checked by the gate itself:
 
+- **Watched less long.** The e2e instance watches a stack 10 s after a
+  deploy or update, not 60 s (`BURROW_UPDATE_SETTLE_SECONDS`): what is
+  watched for is the same, the waits were most of the docker lane.
 - **Every route used.** The integration and e2e tests log each API route
   they used successfully (`BURROW_ROUTE_LOG`); `scripts/route-coverage.mjs`
   fails the gate for a route no test used, unless

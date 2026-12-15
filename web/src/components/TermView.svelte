@@ -11,10 +11,11 @@
   import { scrollCue } from '../lib/scrollcue.js';
   import { composePlan, oneLine, pasteSafely } from '../lib/pastesafe.js';
   import { fingerSpeed, speedUp } from '../lib/wheel.js';
-  import { cellCount, loupeView, ordered, rangeText, wordAt, type Cell, type CellRange, type LoupeView } from '../lib/termselect.js';
+  import { TermPick as Pick } from '../lib/termpick.svelte.js';
   import { ask } from '../lib/confirm.svelte.js';
   import { keyBars, softKeyboard } from '../lib/keyboard.svelte.js';
   import Icon from './Icon.svelte';
+  import TermPick from './TermPick.svelte';
   import { Terminal as XTerm } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
   import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -717,7 +718,7 @@
 
     const onParsed = xterm.onWriteParsed(() => (scheduleComplete(), followCursor()));
     // The grips go along when the lines scroll.
-    const onScrolled = xterm.onScroll(() => picked && placeHandles());
+    const onScrolled = xterm.onScroll(() => selection.picked && selection.placeHandles());
     const onData = xterm.onData((d) => {
       // Its answers to the questions in output played again went out the first time; keys typed meanwhile go (review 2026-10-24: every Esc-led key was dropped).
       if (replaying && isTermReply(d)) return;
@@ -932,43 +933,7 @@
 
   // ---- select and copy with a finger: hold on a word, drag to take more
 
-  const LONG_PRESS_MS = 450;
-  let pickTimer: ReturnType<typeof setTimeout> | null = null;
-  let anchor: Cell | null = null;
-  let selecting = $state(false);
-  let picked = $state(false);
-  function cellAt(x: number, y: number): Cell | null {
-    // The drawn line under the finger, asked of the page itself: working it
-    // out from heights put the finger on the line below now and then.
-    const lines = term?.element?.querySelector('.xterm-rows');
-    if (!term || !lines) return null;
-    const hit = document.elementsFromPoint(x, y).find((e) => e.parentElement === lines) ?? document.elementsFromPoint(x, y).map((e) => e.closest('.xterm-rows > div')).find(Boolean);
-    const rowEls = [...lines.children];
-    let row = hit ? rowEls.indexOf(hit) : -1;
-    if (row < 0) {
-      const r = lines.getBoundingClientRect();
-      row = Math.floor(((y - r.top) / r.height) * term.rows);
-    }
-    const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect() ?? lines.getBoundingClientRect();
-    const col = Math.max(0, Math.min(term.cols - 1, Math.floor(((x - screen.left) / screen.width) * term.cols)));
-    return { col, row: Math.max(0, Math.min(term.rows - 1, row)) + term.buffer.active.viewportY };
-  }
-  // What Burrow selected, kept: xterm's own touch handling can move its
-  // selection after the finger lets go, so the copy is made from this.
-  let pickRange: CellRange | null = null;
-  function selectRange(a: Cell, b: Cell) {
-    if (!term) return;
-    pickRange = ordered(a, b);
-    showPick();
-  }
-  function showPick() {
-    if (!term || !pickRange) return;
-    term.select(pickRange.from.col, pickRange.from.row, cellCount(pickRange, term.cols));
-    picked = true;
-    placeHandles();
-  }
-  // Two grips under the selection's ends, as on any phone: dragged, that end
-  // moves and the other stays. Where they sit, in the terminal's box.
+  const selection = new Pick(() => term ?? undefined, () => wrapEl);
   let wrapEl: HTMLDivElement | undefined = $state();
   // An empty row keeps its room while typing (report 19a340): on a phone only while the keyboard is
   // up. With it down nothing is typed or suggested, and the empty row took the terminal's room
@@ -978,85 +943,6 @@
   // window it took the terminal under 140 px (the 2.30.5 gate), and there it comes and goes.
   let roomy = $state(true);
   const keepRow = $derived((!keyBars.touch && roomy) || softKeyboard.open);
-  let handles = $state<{ from: { x: number; y: number } | null; to: { x: number; y: number } | null } | null>(null);
-  let dragEnd: 'from' | 'to' | null = null;
-  function placeHandles() {
-    const screen = term?.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
-    if (!term || !pickRange || !wrapEl || !screen) return void (handles = null);
-    const box = wrapEl.getBoundingClientRect();
-    const cw = screen.width / term.cols;
-    const ch = screen.height / term.rows;
-    const top = term.buffer.active.viewportY;
-    // Under the row: the start's grip at its left edge, the end's at its right.
-    const at = (c: Cell, end: boolean) =>
-      c.row < top || c.row >= top + term!.rows ? null : { x: screen.left - box.left + (c.col + (end ? 1 : 0)) * cw, y: screen.top - box.top + (c.row - top + 1) * ch };
-    handles = { from: at(pickRange.from, false), to: at(pickRange.to, true) };
-  }
-  // A magnifier above the finger while it selects, as a phone's own text selection has: the finger
-  // hid what it selected (2026-12-08). The line under the moving end, bigger, the selected part
-  // marked and a mark at that end. Fixed on the page, kept inside the screen; under the finger
-  // when there is no room above it.
-  const LOUPE_CELLS = 14;
-  const LOUPE_SCALE = 1.6;
-  let loupe = $state<(LoupeView & { x: number; y: number; cw: number; ch: number; font: string }) | null>(null);
-  function showLoupe(fingerX: number, fingerY: number, at: Cell) {
-    const screen = term?.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
-    const line = term?.buffer.active.getLine(at.row);
-    if (!term || !line || !pickRange || !screen) return void (loupe = null);
-    const span = Math.min(LOUPE_CELLS, term.cols);
-    const cw = (screen.width / term.cols) * LOUPE_SCALE;
-    const ch = (screen.height / term.rows) * LOUPE_SCALE;
-    const w = cw * span + 18;
-    const h = ch + 12;
-    const x = Math.max(4, Math.min(window.innerWidth - w - 4, fingerX - w / 2));
-    const above = fingerY - 56 - h;
-    const y = above >= 4 ? above : fingerY + 56;
-    loupe = { ...loupeView(line, pickRange, at, term.cols, span), x, y, cw, ch, font: `${(term.options.fontSize ?? 14) * LOUPE_SCALE}px` };
-  }
-  // How far the finger is from the character it moves: kept while dragging,
-  // so the end goes where the finger goes, not where it covers the grip.
-  let aim = { x: 0, y: 0 };
-  function grab(e: TouchEvent, end: 'from' | 'to') {
-    e.stopPropagation();
-    e.preventDefault();
-    const p = handles?.[end];
-    const screen = term?.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
-    if (!pickRange || !p || !wrapEl || !term || !screen) return;
-    dragEnd = end;
-    // The end that stays.
-    anchor = end === 'from' ? pickRange.to : pickRange.from;
-    const box = wrapEl.getBoundingClientRect();
-    const cw = screen.width / term.cols;
-    const ch = screen.height / term.rows;
-    // The middle of the end's character: right of the start's edge, left of the end's.
-    aim = { x: e.touches[0]!.clientX - (box.left + p.x + (end === 'from' ? cw / 2 : -cw / 2)), y: e.touches[0]!.clientY - (box.top + p.y - ch / 2) };
-  }
-  function dragGrip(e: TouchEvent) {
-    if (!dragEnd || !anchor || !term?.element || e.touches.length !== 1) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const at = cellAt(e.touches[0]!.clientX - aim.x, e.touches[0]!.clientY - aim.y);
-    if (!at) return;
-    selectRange(anchor, at);
-    showLoupe(e.touches[0]!.clientX, e.touches[0]!.clientY, at);
-  }
-  function dropGrip(e: TouchEvent) {
-    if (!dragEnd) return;
-    e.stopPropagation();
-    dragEnd = null;
-    loupe = null;
-    // Shown again once the touch is over, whatever xterm did with it.
-    setTimeout(showPick, 60);
-  }
-  /** The selected text, from the terminal's own lines (wrapped lines joined). */
-  function pickText(): string {
-    return term && pickRange ? rangeText(term.buffer.active, pickRange, term.cols) : '';
-  }
-  function selectWord(at: Cell) {
-    const line = term?.buffer.active.getLine(at.row);
-    const w = line ? wordAt(line, at.col) : { from: at.col, to: at.col };
-    selectRange({ col: w.from, row: at.row }, { col: w.to, row: at.row });
-  }
   // A finger held on the text: Burrow's selection, not the phone's menu nor
   // xterm's own word pick (which took the line below). A mouse's right
   // click keeps the browser's menu (copy, paste).
@@ -1065,23 +951,10 @@
     e.preventDefault();
     e.stopPropagation();
   }
-  function cancelHold() {
-    if (pickTimer) clearTimeout(pickTimer);
-    pickTimer = null;
-  }
-  function clearPick() {
-    pickRange = null;
-    handles = null;
-    dragEnd = null;
-    loupe = null;
-    term?.clearSelection();
-    picked = false;
-    selecting = false;
-  }
   async function copyPick() {
-    const text = pickText();
+    const text = selection.text();
     if (text && (await copyText(text))) toast(t('common.copied'));
-    clearPick();
+    selection.clear();
   }
   // In the app: Android's own floating menu over the selection (Copy,
   // Paste, Select all), as anywhere else on the phone, in place of the
@@ -1092,22 +965,9 @@
     nativeMenu = false;
     void d?.info().then((i) => (nativeMenu = !!i?.selectionMenu && !!d.selectionMenu), () => {});
   });
-  /** The selection's box on the page: its rows, from the start's edge to the end's on one row. */
-  function pickBox(): { x: number; y: number; w: number; h: number } | null {
-    const screen = term?.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
-    if (!term || !wrapEl || !screen || !handles || (!handles.from && !handles.to)) return null;
-    const box = wrapEl.getBoundingClientRect();
-    const ch = screen.height / term.rows;
-    const top = handles.from ? box.top + handles.from.y - ch : screen.top;
-    const bottom = handles.to ? box.top + handles.to.y : screen.bottom;
-    const oneRow = handles.from && handles.to && Math.abs(handles.from.y - handles.to.y) < 1;
-    const left = oneRow ? box.left + handles.from!.x : screen.left;
-    const right = oneRow ? box.left + handles.to!.x : screen.right;
-    return { x: left, y: top, w: Math.max(1, right - left), h: Math.max(1, bottom - top) };
-  }
   $effect(() => {
     if (!nativeMenu || !device?.selectionMenu) return;
-    const at = picked && !selecting ? pickBox() : null;
+    const at = selection.picked && !selection.selecting ? selection.box() : null;
     void device.selectionMenu(at).catch(() => {});
   });
   $effect(() => {
@@ -1116,8 +976,8 @@
     const off = d.on('selectionAction', (a) => {
       if (a === 'copy') void copyPick();
       else if (a === 'paste') void pasteHere();
-      else if (a === 'all' && term) selectRange({ col: 0, row: 0 }, { col: term.cols - 1, row: term.buffer.active.length - 1 });
-      else clearPick();
+      else if (a === 'all') selection.selectAll();
+      else selection.clear();
     });
     return () => {
       off();
@@ -1125,7 +985,7 @@
     };
   });
   async function pasteHere() {
-    clearPick();
+    selection.clear();
     try {
       const text = await navigator.clipboard.readText();
       if (text) term?.paste(text);
@@ -1141,25 +1001,9 @@
     if (inLayer(e)) return;
     // The selection's own buttons: theirs, not a tap on the terminal (which clears it).
     if ((e.target as Element | null)?.closest?.('.pickbar, .grip')) return;
-    cancelHold();
-    if (e.touches.length === 1 && picked) clearPick();
-    if (e.touches.length === 1) {
-      const x = e.touches[0]!.clientX;
-      const y = e.touches[0]!.clientY;
-      // Where the finger went down: the screen can shift under it while it
-      // is held (the suggestions come and go), which took the line below.
-      const at = cellAt(x, y);
-      pickTimer = setTimeout(() => {
-        pickTimer = null;
-        if (!at) return;
-        anchor = at;
-        selecting = true;
-        glide++;
-        selectWord(at);
-        showLoupe(x, y, at);
-        navigator.vibrate?.(10);
-      }, LONG_PRESS_MS);
-    }
+    selection.cancelHold();
+    if (e.touches.length === 1 && selection.picked) selection.clear();
+    if (e.touches.length === 1) selection.hold(e.touches[0]!.clientX, e.touches[0]!.clientY, () => glide++);
     if (e.touches.length === 2) {
       pinch = { dist: dist(e), size: prefs.fontSize, y: midY(e), mode: null, lines: 0 };
       swipe = null;
@@ -1468,16 +1312,11 @@
     // The history layer scrolls itself (the device's own scrolling and selection).
     if (inLayer(e)) return;
     // Held: the finger drags the selection's other end.
-    if (selecting && anchor && e.touches.length === 1) {
+    if (e.touches.length === 1 && selection.dragTo(e.touches[0]!.clientX, e.touches[0]!.clientY)) {
       e.preventDefault();
-      const at = cellAt(e.touches[0]!.clientX, e.touches[0]!.clientY);
-      if (at) {
-        selectRange(anchor, at);
-        showLoupe(e.touches[0]!.clientX, e.touches[0]!.clientY, at);
-      }
       return;
     }
-    if (pickTimer && e.touches.length === 1 && swipe && Math.hypot(e.touches[0]!.clientX - swipe.x, e.touches[0]!.clientY - swipe.y) > 8) cancelHold();
+    if (selection.holding && e.touches.length === 1 && swipe && Math.hypot(e.touches[0]!.clientX - swipe.x, e.touches[0]!.clientY - swipe.y) > 8) selection.cancelHold();
     if (wheelFromTouch(e)) {
       e.preventDefault();
       return;
@@ -1507,16 +1346,13 @@
     noteTouch(e, el ?? null);
     // The history layer scrolls itself (the device's own scrolling and selection).
     if (inLayer(e)) return;
-    cancelHold();
-    if (selecting) {
+    selection.cancelHold();
+    if (selection.selecting) {
       // The selection stays, with its buttons, until one is used or the
       // terminal is tapped. No click after it (xterm would clear it).
       e.preventDefault();
-      selecting = false;
-      loupe = null;
       swipe = null;
-      // Shown again once the touch is over, whatever xterm did with it.
-      setTimeout(showPick, 60);
+      selection.release();
       return;
     }
     if (pinch && term) {
@@ -1564,37 +1400,16 @@
 {/if}
 
 <div class="term-wrap" class:other={!owner} class:kept={keptHeight !== null} data-main bind:this={wrapEl} use:touch={{ start: touchStart, move: touchMove, end: touchEnd }} oncontextmenucapture={holdMenu}>
-  {#if picked && !nativeMenu}
+  {#if selection.picked && !nativeMenu}
     <!-- Held on the text: what to do with the selection (in the app, Android's own menu). -->
     <div class="pickbar" role="toolbar" aria-label={t('term.selection')} data-testid="term-pickbar">
       <button class="btn small" onclick={copyPick} data-testid="term-copy"><Icon name="copy" size={16} /> {t('common.copy')}</button>
-      <button class="btn small" onclick={() => term && selectRange({ col: 0, row: 0 }, { col: term.cols - 1, row: term.buffer.active.length - 1 })}><Icon name="check" size={16} /> {t('term.selectAll')}</button>
+      <button class="btn small" onclick={() => selection.selectAll()}><Icon name="check" size={16} /> {t('term.selectAll')}</button>
       <button class="btn small" onclick={pasteHere}><Icon name="clipboard" size={16} /> {t('term.paste')}</button>
-      <button class="icon-btn" aria-label={t('common.close')} title={t('common.close')} onclick={clearPick}><Icon name="close" size={16} /></button>
+      <button class="icon-btn" aria-label={t('common.close')} title={t('common.close')} onclick={() => selection.clear()}><Icon name="close" size={16} /></button>
     </div>
   {/if}
-  {#if loupe}
-    <!-- What the finger covers, above it; for the eye only (the selection itself is read out by the bar). -->
-    <div class="loupe" style:left="{loupe.x}px" style:top="{loupe.y}px" style:font-size={loupe.font} style:line-height="{loupe.ch}px" aria-hidden="true" data-testid="term-loupe">
-      {#each loupe.runs as r, i (i)}<span class:sel={r.sel}>{#each r.chars as c, j (j)}<b style:width="{c.cells * loupe.cw}px">{c.ch}</b>{/each}</span>{/each}
-      <i class="mark" style:left="{8 + loupe.mark * loupe.cw}px"></i>
-    </div>
-  {/if}
-  {#if picked && !selecting && handles}
-    {#each [['from', handles.from], ['to', handles.to]] as const as [end, p] (end)}
-      {#if p}
-        <!-- A finger's grip only; a mouse selects the usual way. -->
-        <span
-          class="grip {end}"
-          style:left="{p.x}px"
-          style:top="{p.y}px"
-          aria-hidden="true"
-          data-testid="term-grip"
-          use:touch={{ start: (e) => grab(e, end), move: dragGrip, end: dropGrip, cancel: dropGrip }}
-        ></span>
-      {/if}
-    {/each}
-  {/if}
+  <TermPick pick={selection} />
   <div class="term" class:own-history={!!onscrollback} bind:this={el} style:min-height={keptHeight !== null ? `${keptHeight - 8}px` : null} data-testid="terminal" data-private></div>
   {#if layer?.lines}
     <!-- Over the part of the terminal in sight: with the keyboard up the box holds more rows and is scrolled to the cursor. -->
@@ -1774,62 +1589,6 @@
   }
   .pickbar :global(.btn) {
     width: auto;
-  }
-  /* A drop under each end of the selection; the box around it is what the
-     finger takes (bigger than what shows). */
-  .loupe {
-    position: fixed;
-    z-index: 30;
-    padding: 6px 8px;
-    white-space: pre;
-    font-family: var(--mono);
-    color: var(--text);
-    background: var(--bg-raised);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
-    pointer-events: none;
-  }
-  .loupe b {
-    display: inline-block;
-    overflow: hidden;
-    font-weight: inherit;
-    text-align: center;
-  }
-  .loupe .sel {
-    background: color-mix(in srgb, var(--accent) 35%, transparent);
-  }
-  .loupe .mark {
-    position: absolute;
-    top: 4px;
-    bottom: 4px;
-    width: 2px;
-    margin-left: -1px;
-    background: var(--accent);
-  }
-  .grip {
-    position: absolute;
-    z-index: 4;
-    width: 36px;
-    height: 36px;
-    margin-left: -18px;
-    touch-action: none;
-  }
-  .grip::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    width: 18px;
-    height: 18px;
-    background: var(--accent);
-    border-radius: 0 50% 50% 50%;
-  }
-  .grip.from::after {
-    right: 18px;
-    border-radius: 50% 0 50% 50%;
-  }
-  .grip.to::after {
-    left: 18px;
   }
   /* Its padding outside the height the fit measures: the fit addon takes the
      parent's height and width for the room, and with the padding inside them

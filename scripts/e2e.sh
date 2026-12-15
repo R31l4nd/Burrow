@@ -115,7 +115,7 @@ docker run -d --label burrow.ignore=true "${HELPER_LIMITS[@]}" --name "$IDP" --n
 # specs together open more than the 20 a person may have; integration tests the limit.
 docker run -d --label burrow.ignore=true "${APP_LIMITS[@]}" --name "$APP" --network "$NET" -p "127.0.0.1:${PORT}:8080" \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  -e BURROW_ORIGIN="http://localhost:${PORT}" -e STATUS_INTERVAL_SECONDS=5 -e TERMINAL_MAX_SESSIONS=100 \
+  -e BURROW_ORIGIN="http://localhost:${PORT}" -e STATUS_INTERVAL_SECONDS=5 -e TERMINAL_MAX_SESSIONS=100 -e BURROW_UPDATE_SETTLE_SECONDS=10 \
   -e BURROW_IGNORE_LABEL=burrow.test-ignore -e BURROW_ROUTE_LOG=/tmp/route-hits.txt \
   -e REGISTRY_ENDPOINTS="localhost:5001=http://burrowtest-registry:5000" \
   -e UPDATE_CHECK_EXCLUDE='^(?!localhost:5001/)' \

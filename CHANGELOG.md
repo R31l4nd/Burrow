@@ -6,6 +6,11 @@ says how it was verified.
 
 ## [Unreleased]
 
+### Changed
+
+- Faster checks before a release (audit 2026-12-15 A9): the test instance watches a stack 10 s after a deploy or update instead of 60 s (`BURROW_UPDATE_SETTLE_SECONDS`, for tests only; an install still watches 60 s), and the phone's files tests run beside the others.
+- Smaller parts in the code (audit 2026-12-15 A10), nothing different to see: a finger's selection in a terminal (`lib/termpick.svelte.ts`, `TermPick.svelte`), where a log view reads from (`lib/logurl.ts`), the terminal's share dialog (`TermShareDialog.svelte`) and the history layer's commands on the host (`terminal/history.ts`) each in a file of their own, with unit tests.
+
 ## [3.0.0] - 2026-12-15
 
 ### Breaking

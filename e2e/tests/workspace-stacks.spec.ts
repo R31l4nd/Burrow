@@ -96,7 +96,7 @@ test('edit a compose file, review the diff, deploy; an outdated image updated au
   await expect(review.getByTestId('diff')).toContainText('EXTRA: one', { timeout: 30_000 });
   expect(await sh(`docker inspect --format '{{json .Config.Env}}' ${PROJECT}-app-1`)).not.toContain('GREETING');
   await review.getByTestId('deploy').click();
-  // Watched for 60 s after compose ended, as an update is (decision 11), and only then done.
+  // Watched after compose ended (60 s; 10 s on the e2e instance), as an update is (decision 11), and only then done.
   await expect(page.getByTestId('op-watching')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('op-status')).toContainText('Deploy done', { timeout: 120_000 });
   // How far it got, from compose's own output: every container done.

@@ -400,7 +400,7 @@ check_e2e() {
   if [ -n "$partial" ]; then
     echo "NOTE: resumed: e2e ran again only $(echo "$again" | wc -w) spec(s), the rest as in the run before: $(echo $again)"
     # shellcheck disable=SC2086
-    E2E_RESUME=1 E2E_RETRIES=1 bash scripts/e2e.sh --no-deps --project=setup --project=hosts --project=desktop --project=docker --project=global --project=mobile tests/setup.spec.ts tests/hosts.spec.ts $again
+    E2E_RESUME=1 E2E_RETRIES=1 bash scripts/e2e.sh --no-deps --project=setup --project=hosts --project=desktop --project=docker --project=side --project=global --project=mobile tests/setup.spec.ts tests/hosts.spec.ts $again
   else
     E2E_RETRIES=1 bash scripts/e2e.sh
   fi

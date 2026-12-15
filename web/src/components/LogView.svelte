@@ -25,6 +25,7 @@
   import { errorMessage, get, post } from '../lib/api.js';
   import { android } from '../lib/android.js';
   import { capLines } from '../lib/logcap.js';
+  import { logsUrl, resumePoint, type LogRange } from '../lib/logurl.js';
   import { sourceProblem } from '../lib/logproblem.js';
 
   // Logs of one or more containers, from one or more hosts, merged into one
@@ -102,7 +103,7 @@
   // over says there were more than are kept, so the view can say so (decision 3).
   const TAIL = String(MAX_LINES + 1);
   const SHOWN = 2000;
-  type Range = 'tail' | 'start' | '15m' | '1h' | '24h' | 'at';
+  type Range = LogRange;
 
   let range = $state<Range>(untrack(() => (at ? 'at' : 'tail')));
   let lines = $state.raw<Line[]>([]);
@@ -187,44 +188,9 @@
     asked = null;
   }
 
-  // Connected again after a gap: from where each source's lines stopped, not the last 500
-  // again (more than 500 meanwhile were lost without a word, AUDIT2 UI-09).
+  // Connected again after a gap: from where each source's lines stopped (lib/logurl.ts).
   let resumeFrom: string | null = null;
-  const TS = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,9})?)?(Z|[+-]\d\d:\d\d)$/;
-  function resumePoint(): string | null {
-    const last = new Map<number, string>();
-    for (const l of lines) last.set(l.i, l.ts);
-    if (last.size < sources.length) return null;
-    const all = [...last.values()];
-    if (!all.every((ts) => TS.test(ts))) return null;
-    return all.sort()[0]!;
-  }
-
-  function url(): string {
-    const q = new URLSearchParams({ t: sources.map((s) => targetKey(s)).join(',') });
-    if (resumeFrom && (range === 'tail' || range === '15m' || range === '1h' || range === '24h')) {
-      q.set('since', resumeFrom);
-      q.set('tail', TAIL);
-    } else if (range === 'at' && at) {
-      const d = Date.parse(at);
-      q.set('since', new Date(d - 120_000).toISOString());
-      q.set('until', new Date(d + 120_000).toISOString());
-      q.set('tail', TAIL);
-      q.set('follow', '0');
-    } else if (range === 'start') {
-      // Each source since its own last start, looked up on its host: a view of 40 merged
-      // containers has no one start time, and the range could not be chosen there (report c8d284).
-      q.set('since', 'start');
-      q.set('tail', TAIL);
-    } else if (range === '15m' || range === '1h' || range === '24h') {
-      q.set('since', range === '24h' ? '24h' : range);
-      q.set('tail', TAIL);
-    } else {
-      q.set('tail', '500');
-    }
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${location.host}/api/docker/logs/ws?${q.toString()}`;
-  }
+  const url = () => logsUrl({ sources, range, at, resumeFrom, tail: TAIL, origin: location });
 
   function add(batch: Line[]) {
     const next = lines.slice();
@@ -342,7 +308,7 @@
         }
         if (untrack(() => range) === 'at') return;
         lost = true;
-        resumeFrom = resumePoint();
+        resumeFrom = resumePoint(lines, sources.length);
         prior = new Map(held);
         timer = setTimeout(open, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]);
       };

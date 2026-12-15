@@ -13,7 +13,7 @@
   import { keyBars } from '../lib/keyboard.svelte.js';
   import { ask, askText } from '../lib/confirm.svelte.js';
   import { tick, untrack } from 'svelte';
-  import { sessionLabel, type ShellState, type TerminalMode, type TerminalViewer, type UserSummary } from '@burrow/shared';
+  import { sessionLabel, type ShellState, type TerminalMode, type TerminalViewer } from '@burrow/shared';
   import AskAi from '../components/AskAi.svelte';
   import Dialog from '../components/Dialog.svelte';
   import HelpTip from '../components/HelpTip.svelte';
@@ -21,13 +21,14 @@
   import SessionList from '../components/SessionList.svelte';
   import SnippetPicker from '../components/SnippetPicker.svelte';
   import TermSession from '../components/TermSession.svelte';
+  import TermShareDialog from '../components/TermShareDialog.svelte';
   import { android } from '../lib/android.js';
   import { errorMessage, get } from '../lib/api.js';
   import { data, loadAll } from '../lib/data.svelte.js';
   import { t } from '../lib/i18n/index.svelte.js';
   import { go, to } from '../lib/router.svelte.js';
   import { session } from '../lib/session.svelte.js';
-  import { callOf, closeSession, connectHost, loadSessions, newSession, notifySession, prefs, recordSession, renameSession, shareSession, terms } from '../lib/sessions.svelte.js';
+  import { callOf, closeSession, connectHost, loadSessions, newSession, notifySession, prefs, recordSession, renameSession, terms } from '../lib/sessions.svelte.js';
   import type { ConnState } from '../lib/terminal.js';
   import { broadcastable, maxPanes, moveTab, nextForPane, ordered, placeIn, readLayout, shownPanes, type SplitLayout } from '../lib/termsplit.js';
   import { toast, inBackground } from '../lib/ui.svelte.js';
@@ -436,29 +437,11 @@
     }
   }
 
-  // Shared to watch, read-only, with Burrow users picked here (F3).
-  let shareOpen = $state(false);
-  let shareUsers = $state<UserSummary[]>([]);
-  let sharePicked = $state<Set<number>>(new Set());
-  async function openShare() {
+  // Shared to watch, read-only, with Burrow users picked here (F3; components/TermShareDialog.svelte).
+  let shareDialog: TermShareDialog | undefined = $state();
+  function openShare() {
     switcherOpen = false;
-    try {
-      const me = session.state?.user?.id;
-      shareUsers = (await get<UserSummary[]>('/api/users')).filter((u) => u.id !== me && !u.incomplete);
-      sharePicked = new Set(info?.sharedWith ?? []);
-      shareOpen = true;
-    } catch (err) {
-      toast(errorMessage(err), 'error');
-    }
-  }
-  async function saveShare() {
-    try {
-      await shareSession(active, [...sharePicked]);
-      shareOpen = false;
-      toast(sharePicked.size ? t('term.shared', { n: sharePicked.size }) : t('term.unshared'));
-    } catch (err) {
-      toast(errorMessage(err), 'error');
-    }
+    void shareDialog?.show();
   }
   async function toggleRecording(on: boolean) {
     switcherOpen = false;
@@ -728,25 +711,7 @@
   <button class="btn danger" onclick={closeThis}><Icon name="close" size={18} /> {t('term.closeThis')}</button>
 </Dialog>
 
-<Dialog tour="terminal-share" bind:open={shareOpen} title={t('term.shareTitle')}>
-  <p class="dim small">{t('term.shareHint')}</p>
-  {#if shareUsers.length}
-    <div class="stack" data-testid="share-users">
-      {#each shareUsers as u (u.id)}
-        <label class="check">
-          <input type="checkbox" checked={sharePicked.has(u.id)} onchange={(e) => { const next = new Set(sharePicked); if (e.currentTarget.checked) next.add(u.id); else next.delete(u.id); sharePicked = next; }} data-testid="share-user" />
-          {u.username} <span class="dim small">{t(`users.role.${u.role}`)}</span>
-        </label>
-      {/each}
-    </div>
-  {:else}
-    <p class="small" data-testid="share-none">{t('term.shareNone')}</p>
-  {/if}
-  {#snippet actions()}
-    <button class="btn" onclick={() => (shareOpen = false)}>{t('common.cancel')}</button>
-    <button class="btn primary" disabled={!shareUsers.length} onclick={saveShare} data-testid="share-save">{t('common.save')}</button>
-  {/snippet}
-</Dialog>
+<TermShareDialog bind:this={shareDialog} sessionId={active} sharedWith={info?.sharedWith ?? []} />
 
 <Dialog tour="terminal-new" menu bind:open={newOpen} title={t('term.newTitle')}>
   <label class="field">
