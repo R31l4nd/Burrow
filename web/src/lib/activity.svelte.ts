@@ -9,9 +9,20 @@ import { onAccountChange } from './session.svelte.js';
 
 export const activity = $state<Activity & { report: ReportProgress | null }>({ ops: [], check: null, report: null });
 // Another account at this page: not the last one's activity (AUDIT2 WEB-01).
-onAccountChange(() => Object.assign(activity, { ops: [], check: null, report: null }));
+onAccountChange(() => (Object.assign(activity, { ops: [], check: null, report: null }), (looked = false), (before = null)));
+
+// A report the server still keeps that had finished before this page first looked: not news here,
+// left out of the pill (each load of a page brought it back over what was on it, the 3.0 gate).
+let looked = false;
+let before: string | null = null;
 
 let timer: ReturnType<typeof setTimeout> | null = null;
+const alongside = new Set<() => Promise<unknown>>();
+
+/** Asked with each look (not while the page is hidden). */
+export function askAlong(look: () => Promise<unknown>): void {
+  alongside.add(look);
+}
 let fastUntil = 0;
 let started = false;
 
@@ -21,12 +32,16 @@ let looks = 0;
 async function poll(): Promise<void> {
   const mine = ++looks;
   if (!document.hidden) {
+    // Asked along (the sessions waiting for one, 3.0), whatever the rest says.
+    for (const look of alongside) void look().catch(() => {});
     try {
       const [a, report] = await Promise.all([get<Activity>('/api/docker/activity'), get<ReportProgress | null>('/api/reports/progress').catch(() => null)]);
       if (mine !== looks || !started) return;
       activity.ops = a.ops;
       activity.check = a.check;
-      activity.report = report;
+      if (!looked && report && (report.phase === 'done' || report.phase === 'failed')) before = report.startedAt;
+      looked = true;
+      activity.report = report && report.startedAt === before ? null : report;
     } catch {
       // Offline, or not an admin: nothing to show.
     }

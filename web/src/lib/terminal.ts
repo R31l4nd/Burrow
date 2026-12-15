@@ -41,6 +41,8 @@ export class TerminalConnection {
   /** Waiting for the account to sign in again (4401 on a kept page): what takes that back. */
   #backIn: (() => void) | null = null;
   #lastSize: { cols: number; rows: number } | null = null;
+  /** The session on a screen someone can see here (3.0): told to the server, again on each connect. */
+  #seen = false;
   #alive: ReturnType<typeof setTimeout> | null = null;
   /** The server's reason it could not attach, said when the socket closes. */
   #failure: string | null = null;
@@ -76,8 +78,9 @@ export class TerminalConnection {
       opened = true;
       this.#unopened = 0;
       this.on.state('open');
-      // Tell the server our size straight away.
+      // Tell the server our size straight away, and whether someone sees the session here.
       if (this.#lastSize) this.send({ t: 'resize', ...this.#lastSize });
+      if (this.#seen) this.send({ t: 'seen', on: true });
       const typed = this.#pending;
       this.#pending = [];
       this.#pendingSize = 0;
@@ -170,6 +173,7 @@ export class TerminalConnection {
 
   send(msg: ClientMessage): void {
     if (msg.t === 'resize') this.#lastSize = { cols: msg.cols, rows: msg.rows };
+    if (msg.t === 'seen') this.#seen = msg.on;
     if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(JSON.stringify(msg));
   }
 

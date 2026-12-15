@@ -92,6 +92,22 @@ dots) opens the host menu: new session, test the connection, install a key, edit
   them too) and removes them; they are kept 30 days unless an admin sets
 another time there (*Keep recordings for*). A recording holds what
   was on the screen, a secret printed there included.
+- **Sessions that call you.** When a program in a session rings the
+  terminal's bell or sends a notification (OSC 9, OSC 777 `notify`, kitty's
+  OSC 99) while no one looks at that session, its tab gets a dot, the list
+  of sessions says *Waiting for you* with what the program said, and the
+  Terminal menu item counts the sessions waiting. Your phone (the app, with
+  Burrow's push on) and browsers with notifications on are told too, at
+  most once a minute per session; a tap opens that session. Looking at the
+  session or typing in it answers the call. Sessions in Burrow's tmux keep
+  calling after a restart of Burrow: they are attached again within a
+  minute. *Tell me when it calls* in the session's menu turns the
+  notifications off for that session only; the dot stays. Nothing is guessed from a quiet screen: only what the program
+  sends counts. Claude Code sends nothing by default in a terminal it does
+  not know; `claude config set --global preferredNotifChannel terminal_bell`
+  makes it ring the bell when it waits for you. In Burrow's own tmux the bell
+  always comes through; a notification with words only when the program
+  wraps it for tmux (its passthrough), as tmux keeps a bare one to itself.
 - *Search in the output* (Ctrl+Shift+F on a computer) searches what the
   terminal shows, its scrollback included. Enter and Shift+Enter go to the
   next and previous match, Esc closes the search.
@@ -581,8 +597,11 @@ and its alerts come.
 Settings -> *Notifications on this device* turns on Burrow's own
 notifications in this browser or in the Android app (the app needs a
 UnifiedPush app on the phone, such as ntfy, to carry them; each message is
-encrypted for the device). The channel *Burrow's own push* chooses what goes
-to those devices.
+encrypted for the device). Without such an app on the phone, the app says
+so there, with links to ntfy on F-Droid and Google Play. In ntfy the server
+ntfy.sh works at home and away; it cannot read the messages. The channel
+*Burrow's own push* chooses what goes to those devices; terminals waiting
+for you go to their owner's devices whatever the channels.
 
 Settings -> *Notification channels*: add Burrow's own push, ntfy, e-mail, Discord or a
 webhook, choose per channel what it gets (alerts, reports, image updates, problem
@@ -834,12 +853,22 @@ Install it from *Settings -> Android app*. The app:
   allow (see Files above);
 - has a home screen widget (hold an empty spot on the home screen ->
   *Widgets* -> Burrow): how many hosts are up, new alerts and hosts with
-  package updates, counts only. At home it asks every half hour and when
-  you leave the app. Away from home it does what *Settings -> Android app ->
-  Home screen widget, away from home* says: bring the app's own WireGuard
-  tunnel up for a few seconds to ask, show the last numbers with their time,
-  or get new numbers by push when they change (notifications on, through
-  the ntfy app or another UnifiedPush app);
+  package updates, counts only. At home it asks as often as *Ask Burrow
+  every* says (15 minutes by default) and when you leave the app. Away from
+  home it does what *Settings -> Android app -> Home screen widget, away
+  from home* says: bring the app's own WireGuard tunnel up for a few seconds
+  to ask, show the last numbers with their time, or get new numbers by push
+  when they change (notifications on, through the ntfy app or another
+  UnifiedPush app);
+- without ntfy, still notifies: with *Notifications without ntfy too* on
+  (the default) and Burrow's push off on the phone, each time the app asks
+  Burrow (*Ask Burrow every*: 15, 30 minutes, 1 or 3 hours; the same answer
+  serves the widget) terminals waiting for you and new alerts become
+  notifications. Away from home it asks through the tunnel for a few
+  seconds when WireGuard is set up. Android runs it at that interval at
+  best and later while the phone sleeps, from minutes to an hour or more:
+  push through ntfy comes within seconds. Without a widget and with this
+  off, the app does not ask at all;
 - downloads files itself, with how far it is and how long it still takes in
   the notification, in Burrow's busy pill and as a thin bar over an app
   tab. *Stop* ends one; one that broke off (the phone left the Wi-Fi) offers

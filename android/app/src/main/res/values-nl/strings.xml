@@ -59,6 +59,16 @@
     <string name="keepalive_channel">Directe verbindingen</string>
     <string name="alert_public">Een nieuwe alert of een nieuw rapport</string>
     <string name="alerts_channel">Alerts en rapporten</string>
+    <string name="sessions_channel">Terminals die op je wachten</string>
+    <string name="session_public">Een terminal wacht op je</string>
+    <string name="call_title">%1$s: wacht op jou</string>
+    <string name="call_says">Het programma zegt: \"%1$s\"</string>
+    <string name="call_bell">De terminal liet zijn bel gaan.</string>
+    <plurals name="alerts_new">
+        <item quantity="one">%d nieuwe melding</item>
+        <item quantity="other">%d nieuwe meldingen</item>
+    </plurals>
+    <string name="alerts_new_body">Open Burrow om ze te zien.</string>
     <string name="no_distributor">Installeer de ntfy-app (of een andere UnifiedPush-app) voor meldingen in Burrow.</string>
     <string name="keepalive_title">Burrow: verbinding blijft open</string>
     <string name="keepalive_text">Een directe sessie via WireGuard blijft op de achtergrond open.</string>

@@ -118,6 +118,8 @@ const MUST_STEP_UP = [
   'POST /api/docker/:hostId/containers/:name/action',
   'POST /api/docker/:hostId/containers/:name/shell',
   'POST /api/docker/:hostId/prune',
+  // A command run inside a container on the host (audit 2026-12-15 A5).
+  'POST /api/docker/:hostId/nginx-test',
   'POST /api/docker/:hostId/stacks/:project/ops',
   'POST /api/docker/updates/run',
   'PUT /api/docker/updates/settings',

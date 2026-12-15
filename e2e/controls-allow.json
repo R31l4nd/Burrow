@@ -1,4 +1,6 @@
 {
+  "settings:a:ntfy on F-Droid": "a link out of Burrow, to the ntfy app on F-Droid (its address is checked)",
+  "settings:a:ntfy on Google Play": "a link out of Burrow, to the ntfy app on Google Play (its address is checked)",
   "dialog-changelog:a:All releases on GitHub": "a link out of Burrow, to the image's GitHub releases",
   "apps:a:Open in a new tab": "opens the app's own site in another tab; the frame beside it is what the tests look at",
   "settings:button:Use fingerprint on this phone": "pairs through the Android Keystore with a fingerprint: only in the app, where DeviceTest pairs the emulator",

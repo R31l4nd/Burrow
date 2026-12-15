@@ -325,6 +325,49 @@ test("switching terminal tabs keeps each one connected: no new connection, and w
   await expect(page).not.toHaveURL(new RegExp(`/term/${second}$`));
 });
 
+test('a session out of sight that calls: waiting for you on its tab, in the list and on the menu; opening it answers it; told or not, per session (3.0)', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: /^test-sshd/ }).first().click();
+  await expect(page).toHaveURL(/#\/term\//);
+  const first = page.url().split('/term/')[1]!;
+  // A notification once this tab is left, wrapped for tmux (Burrow's tmux passes only that on; a bare
+  // OSC 9 stays in tmux).
+  await type(page, "sleep 2; printf '\\033Ptmux;\\033\\033]9;Claude needs your permission\\007\\033\\\\'");
+  await page.getByTestId('term-new').click();
+  await expect(page.getByRole('tab', { selected: true })).toHaveText(/test-sshd \d/);
+  const second = page.url().split('/term/')[1]!;
+  expect(second).not.toBe(first);
+  const calling = page.getByTestId('term-tab').filter({ has: page.getByTestId('term-tab-calling') });
+  await expect(calling).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.getByTestId('term-tab-calling')).toHaveAttribute('title', 'Claude needs your permission');
+  await expect(page.getByTestId('calls-badge')).toBeVisible();
+  // In the list of sessions too, with what it said.
+  await page.getByRole('button', { name: 'Sessions' }).click();
+  await expect(page.getByTestId('session-calling')).toHaveCount(1);
+  await expect(page.getByRole('dialog').getByText('Claude needs your permission')).toBeVisible();
+  await lookAt(page, 'desktop-term-calling');
+  // Told or not, per session: off, then on again.
+  await page.getByTestId('term-notify').uncheck();
+  await expect(page.getByText('Not told when it calls.')).toBeVisible();
+  await page.getByRole('button', { name: 'Sessions' }).click();
+  await expect(page.getByTestId('term-notify')).not.toBeChecked();
+  await page.getByTestId('term-notify').check();
+  await expect(page.getByText('You will be told when it calls.')).toBeVisible();
+  // Opened: answered, the signs gone, and they stay gone (the server forgot it too).
+  await calling.click();
+  await expect(page).toHaveURL(new RegExp(`/term/${first}$`));
+  await expect(page.getByTestId('term-tab-calling')).toHaveCount(0);
+  await expect(page.getByTestId('calls-badge')).toHaveCount(0);
+  await page.waitForTimeout(6000);
+  await expect(page.getByTestId('calls-badge')).toHaveCount(0);
+  // Done: the second one closed again (other tests count the tabs).
+  await page.evaluate((to) => (location.hash = `#/term/${to}`), second);
+  const tabs = await page.getByTestId('term-tab').count();
+  await page.getByTestId('term-tab-close').click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByTestId('term-tab')).toHaveCount(tabs - 1);
+});
+
 test('+ held: another host and another way; Delete on the tab in front closes it', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: /^test-sshd/ }).first().click();

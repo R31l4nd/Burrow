@@ -37,6 +37,35 @@ Checked 2026-10-06.
     they send), ended at once when they are taken off the list. Recording on
     request as asciicast v2, what the screen showed and never the keys, kept
     30 days unless an admin sets another time (7 days to a year), played back in Burrow at 1x to 8x and downloadable.
+- **Terminal notifications** (3.0, "sessions that call you"): a program in
+  a terminal asks for the person through the bell (BEL) or an escape
+  sequence. **iTerm2** shows OSC 9 (`ESC ] 9 ; message`) as a notification;
+  **WezTerm** shows OSC 9 and rxvt's OSC 777 (`ESC ] 777 ; notify ; title ;
+  body`), with `notification_handling` deciding when: always, never, or not
+  from the focused pane, tab or window
+  ([docs](https://wezterm.org/config/lua/config/notification_handling.html));
+  **kitty** has its own OSC 99 (`ESC ] 99 ; metadata ; payload`,
+  [docs](https://sw.kovidgoyal.net/kitty/desktop-notifications/)). **Claude
+  Code** rings the bell or sends those sequences (`preferredNotifChannel`:
+  `terminal_bell`, or `auto` for the terminals it knows), and in tmux only
+  with `allow-passthrough on`
+  ([docs](https://code.claude.com/docs/en/terminal-config)). People reach
+  their phone with a hook that posts to **ntfy**.
+  - Taken over: the bell, OSC 9, OSC 777 and OSC 99 as the signals, no guess
+    from silence; WezTerm's "not from the focused pane": nothing goes out
+    while the session is on a screen someone looks at. Burrow's tmux has
+    `allow-passthrough on` already.
+  - Burrow's own: the server holds the session, so the call reaches the
+    owner's phone through Burrow's own push (the app, a browser) with the
+    screen off and the tab closed, and the session says "waiting for you" in
+    its list and tab until someone looks or types. No hook to set up.
+  - Without a push carrier on the phone: Home Assistant's companion app
+    offers a "persistent connection" (a foreground service holding a
+    WebSocket, with a lasting notification) for local push without Google.
+    Burrow takes the lighter way the user asked for: the app asks Burrow
+    now and then with Android's JobScheduler (15 minutes at the least,
+    later in Doze), the same answer as the widget's, through the tunnel for
+    a few seconds away from home. Slower than push, said so in the setting.
 - **Nexterm** ([github](https://github.com/gnmyt/Nexterm)): session recording
   for audit, live sharing, Proxmox LXC/QEMU management, scripts.
   - Take over: Proxmox guests as hosts, start/stop (F5).

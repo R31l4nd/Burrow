@@ -27,7 +27,7 @@
   import { t } from '../lib/i18n/index.svelte.js';
   import { go, to } from '../lib/router.svelte.js';
   import { session } from '../lib/session.svelte.js';
-  import { closeSession, connectHost, loadSessions, newSession, prefs, recordSession, renameSession, shareSession, terms } from '../lib/sessions.svelte.js';
+  import { callOf, closeSession, connectHost, loadSessions, newSession, notifySession, prefs, recordSession, renameSession, shareSession, terms } from '../lib/sessions.svelte.js';
   import type { ConnState } from '../lib/terminal.js';
   import { broadcastable, maxPanes, moveTab, nextForPane, ordered, placeIn, readLayout, shownPanes, type SplitLayout } from '../lib/termsplit.js';
   import { toast, inBackground } from '../lib/ui.svelte.js';
@@ -470,6 +470,16 @@
     }
   }
 
+  async function toggleNotify(on: boolean) {
+    switcherOpen = false;
+    try {
+      await notifySession(active, on);
+      toast(on ? t('term.notifyOn') : t('term.notifyOff'));
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  }
+
   async function reopen() {
     if (!info && !host) return go('/hosts');
     try {
@@ -509,6 +519,8 @@
           data-testid="term-tab"
         >
           {sessionLabel(s, terms.list)}
+          <!-- A program in it rang or sent a notification while no one looked (3.0): waiting for you. -->
+          {#if s.id !== active && callOf(s.id)}<span class="calling" role="img" aria-label={t('term.calling')} title={callOf(s.id)?.text ?? t('term.calling')} data-testid="term-tab-calling"></span>{/if}
           <!-- Close the one in front, in its own tab (asked first). A part of
                the tab, not a button in it: the Delete key does the same, and
                the sessions menu has "Close this session". -->
@@ -707,6 +719,11 @@
       {t('term.record')}
       <HelpTip text={t('help.record')} />
     </label>
+    <label class="check">
+      <input type="checkbox" checked={info.notify} onchange={(e) => toggleNotify(e.currentTarget.checked)} data-testid="term-notify" />
+      {t('term.notify')}
+      <HelpTip text={t('help.notify')} />
+    </label>
   {/if}
   <button class="btn danger" onclick={closeThis}><Icon name="close" size={18} /> {t('term.closeThis')}</button>
 </Dialog>
@@ -816,6 +833,17 @@
      for actions. */
   /* In front: as the rail's page in front beside it (its dark, white words); another black beside
      the rail's read as a mistake (report f0527a). */
+  /* Waiting for you (3.0): a dot after the name, the accent's color. */
+  .calling {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-left: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    vertical-align: middle;
+  }
+
   .tab.active {
     background: var(--side-active);
     border-color: var(--side-active);

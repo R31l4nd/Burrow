@@ -257,8 +257,6 @@ export class Reports {
           time: r.time,
           cron: r.cron,
           timeZone: r.timeZone,
-          hostIds: r.hostIds ? (JSON.parse(r.hostIds) as number[]) : null,
-          containers: r.containers ? (JSON.parse(r.containers) as string[]) : null,
           channelIds: r.channelIds ? (JSON.parse(r.channelIds) as number[]) : null,
           selection: r.selection ? logSelection.parse(JSON.parse(r.selection)) : DEFAULT_SELECTION,
           onlyAttention: r.onlyAttention,
@@ -361,7 +359,6 @@ export class Reports {
       .select()
       .from(hosts)
       .all()
-      .filter((h) => !s.hostIds || s.hostIds.includes(h.id))
       .map((h) => ({ ...h, hasDocker: !!(h.facts && (JSON.parse(h.facts) as { hasDocker?: boolean }).hasDocker) }))
       .filter((h) => h.hasDocker || logFilesOf(this.ctx, h.id, '').length > 0);
     const out: ContainerReport[] = [];
@@ -392,7 +389,7 @@ export class Reports {
         // Each container by its rule (the schedule's log selection): skipped,
         // or read over its window, only the levels it asks for.
         const chosen = snap.containers
-          .filter((c) => !c.ignored && (!s.containers || s.containers.includes(c.name) || (c.project && s.containers.includes(c.project))))
+          .filter((c) => !c.ignored)
           .map((c) => ({ c, rule: ruleFor(s.selection, h.id, c.project, c.name) }))
           .filter((x) => !x.rule.skip);
         this.#step({ total: (this.#progress?.total ?? 0) + chosen.length });
@@ -484,7 +481,7 @@ export class Reports {
       for (const f of logFilesOf(this.ctx, h.id, '')) {
         const subject = `:${encodeURIComponent(f.path)}`;
         const rule = ruleFor(s.selection, h.id, null, subject);
-        if (rule.skip || (s.containers && !s.containers.includes(subject))) continue;
+        if (rule.skip) continue;
         const w = windowArgs(rule.window, { now: to, lastRun: from, started: null, fallbackMs: to - from });
         const read = await this.#fileLines(h.id, '', f.path, w, to);
         const kept = read.lines.filter((l) => keepLevel(rule.levels, detectLevel(l.text)));
@@ -583,7 +580,7 @@ export class Reports {
     // Package updates waiting on the schedule's hosts, as their last check found them.
     const names = new Map(this.ctx.db.select({ id: hosts.id, name: hosts.name }).from(hosts).all().map((h) => [h.id, h.name]));
     const updates = (this.packages?.all() ?? [])
-      .filter((p) => p.state === 'ok' && (p.total > 0 || p.reboot) && names.has(p.hostId) && (!s.hostIds || s.hostIds.includes(p.hostId)))
+      .filter((p) => p.state === 'ok' && (p.total > 0 || p.reboot) && names.has(p.hostId))
       .map((p) => ({ hostId: p.hostId, hostName: names.get(p.hostId)!, total: p.total, security: p.security, reboot: p.reboot }))
       .sort((a, b) => b.security - a.security || a.hostName.localeCompare(b.hostName));
     const summary = overall(out, counts, lang, unreachable.map((u) => u.hostName), updates);

@@ -497,9 +497,9 @@ test("Burrow's own push in the app: through the phone's distributor, its address
   // The app's side: what it was asked (kept across reloads, as the phone keeps its registration), and the address it gives a moment after it is asked.
   await page.addInitScript(
     ([url, p256dh, auth]) => {
-      type S = { sub: { url: string; p256dh: string; auth: string } | null; calls: string[]; vapid: string | null };
+      type S = { sub: { url: string; p256dh: string; auth: string } | null; calls: string[]; vapid: string | null; carriers: number };
       const w = window as unknown as { BurrowAndroid: unknown; __push: S; __endpoint: (d: unknown) => void };
-      const state = (JSON.parse(sessionStorage.getItem('__push') ?? 'null') as S | null) ?? { sub: null, calls: [], vapid: null };
+      const state = (JSON.parse(sessionStorage.getItem('__push') ?? 'null') as S | null) ?? { sub: null, calls: [], vapid: null, carriers: 0 };
       const keep = () => sessionStorage.setItem('__push', JSON.stringify(state));
       w.__push = state;
       const port = {
@@ -509,6 +509,8 @@ test("Burrow's own push in the app: through the phone's distributor, its address
           let result: unknown = null;
           if (method === 'info') result = { version: '2.0.0', versionCode: 20000, deviceId: null, deviceName: 'Pixel', profiles: true, screenshots: false, screenshotsFixed: false, shake: false };
           else if (method === 'pushState') result = state.sub;
+          else if (method === 'pushCarriers') result = { count: state.carriers };
+          else if (method === '__carrier') state.carriers = 1;
           else if (method === 'pushRegister') {
             state.vapid = String(params.vapid);
             state.sub = { url, p256dh, auth };
@@ -534,10 +536,25 @@ test("Burrow's own push in the app: through the phone's distributor, its address
   await page.reload();
   await expect(state).toHaveText('Off on this device.');
 
+  // No UnifiedPush app on the phone yet: said, with where to get ntfy.
+  const carrier = card.getByTestId('push-carrier');
+  await expect(carrier).toContainText('there is none yet. Install ntfy');
+  await expect(carrier.getByRole('link', { name: 'ntfy on F-Droid' })).toHaveAttribute('href', 'https://f-droid.org/packages/io.heckel.ntfy/');
+  await expect(carrier.getByRole('link', { name: 'ntfy on Google Play' })).toHaveAttribute('href', 'https://play.google.com/store/apps/details?id=io.heckel.ntfy');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await lookAt(page, 'phone-push-no-carrier');
+  // Installed, and back in the app: no longer said.
+  await page.evaluate(() => {
+    const port = (window as unknown as { BurrowAndroid: { postMessage: (s: string) => void; onmessage: ((e: { data: string }) => void) | null } }).BurrowAndroid;
+    port.postMessage(JSON.stringify({ id: 99998, method: '__carrier', params: {} }));
+    setTimeout(() => port.onmessage?.({ data: JSON.stringify({ event: 'resumed', data: null }) }), 50);
+  });
+  await expect(carrier).toHaveCount(0);
+
   // On: the phone asked with Burrow's key; the address it gives a moment later goes to Burrow.
   await card.getByTestId('push-toggle').click();
   await expect(page.getByText('Asked the phone: it may ask which app carries them (ntfy).')).toBeVisible();
-  await expect(state).toHaveText('On: alerts, reports and updates can reach this device.');
+  await expect(state).toHaveText('On: alerts, reports, updates and terminals waiting for you can reach this device.');
   expect((await app()).vapid).toBe((await page.evaluate(async () => (await (await fetch('/api/push/key')).json()) as { publicKey: string })).publicKey);
   await expect.poll(mine).toEqual([expect.objectContaining({ kind: 'unifiedpush', label: expect.stringMatching(/^Burrow app \| /) })]);
   const [d] = await mine();
@@ -547,7 +564,7 @@ test("Burrow's own push in the app: through the phone's distributor, its address
   await expect(state).toHaveText('Off on this device.');
   // Opened again: the app still has an address, and Burrow is told it again (the same device, not a second).
   await page.reload();
-  await expect(state).toHaveText('On: alerts, reports and updates can reach this device.');
+  await expect(state).toHaveText('On: alerts, reports, updates and terminals waiting for you can reach this device.');
   expect((await mine()).map((x) => x.id)).toEqual([d!.id]);
 
   // Removed in Burrow (from another device): the app lets go as well, not registered again behind the person's back.
@@ -561,7 +578,7 @@ test("Burrow's own push in the app: through the phone's distributor, its address
 
   // On and off again from here: unregistered on the phone and gone from Burrow.
   await card.getByTestId('push-toggle').click();
-  await expect(state).toHaveText('On: alerts, reports and updates can reach this device.');
+  await expect(state).toHaveText('On: alerts, reports, updates and terminals waiting for you can reach this device.');
   await expect.poll(async () => (await mine()).length).toBe(1);
   await card.getByTestId('push-toggle').click();
   await expect(state).toHaveText('Off on this device.');
@@ -580,9 +597,9 @@ test('the home screen widget in the app: how it gets its numbers away from home;
   // The app: a widget not placed yet, notifications off at first.
   await page.addInitScript(
     ([url, p256dh, auth]) => {
-      type S = { away: string; push: { url: string; p256dh: string; auth: string } | null; calls: string[] };
+      type S = { away: string; push: { url: string; p256dh: string; auth: string } | null; calls: string[]; every: number; notify: boolean };
       const w = window as unknown as { BurrowAndroid: unknown; __widget: S };
-      const state = (JSON.parse(sessionStorage.getItem('__widget') ?? 'null') as S | null) ?? { away: 'tunnel', push: null, calls: [] };
+      const state = (JSON.parse(sessionStorage.getItem('__widget') ?? 'null') as S | null) ?? { away: 'tunnel', push: null, calls: [], every: 15, notify: true };
       w.__widget = state;
       const port = {
         onmessage: null as ((e: { data: string }) => void) | null,
@@ -590,7 +607,9 @@ test('the home screen widget in the app: how it gets its numbers away from home;
           const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: Record<string, unknown> };
           let result: unknown = null;
           if (method === 'info') result = { version: '2.11.0', versionCode: 21100, deviceId: null, deviceName: 'Pixel', profiles: true, screenshots: false, screenshotsFixed: false, shake: false, widget: true };
-          else if (method === 'widgetState') result = { away: state.away, placed: false };
+          else if (method === 'widgetState') result = { away: state.away, placed: false, every: state.every, notify: state.notify };
+          else if (method === 'setCheckEvery') state.every = Number(params.minutes);
+          else if (method === 'setCheckNotify') state.notify = Boolean(params.on);
           else if (method === 'setWidgetAway') state.away = String(params.away);
           else if (method === 'pushState') result = state.push;
           else if (method === '__pushOn') state.push = { url, p256dh, auth };
@@ -603,7 +622,7 @@ test('the home screen widget in the app: how it gets its numbers away from home;
     },
     [url, keys.p256dh, keys.auth] as const,
   );
-  const app = () => page.evaluate(() => (window as unknown as { __widget: { away: string; calls: string[] } }).__widget);
+  const app = () => page.evaluate(() => (window as unknown as { __widget: { away: string; calls: string[]; every: number; notify: boolean } }).__widget);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/settings/android');
   await page.reload();
@@ -612,6 +631,22 @@ test('the home screen widget in the app: how it gets its numbers away from home;
   await expect(page.getByTestId('widget-none')).toContainText('No Burrow widget on a home screen yet');
   await away.scrollIntoViewIfNeeded();
   await lookAt(page, 'phone-android-widget');
+
+  // How often the app asks Burrow, for the widget and the notifications without push: one interval (3.0).
+  const every = page.getByTestId('check-every');
+  await expect(every).toHaveValue('15');
+  await every.selectOption('60');
+  await expect(page.getByTestId('toasts')).toContainText('Widget setting saved.');
+  await expect.poll(async () => (await app()).every).toBe(60);
+  const notify = page.getByTestId('check-notify');
+  await expect(notify).toBeChecked();
+  await notify.uncheck();
+  await expect.poll(async () => (await app()).notify).toBe(false);
+  await page.reload();
+  await expect(every).toHaveValue('60');
+  await expect(notify).not.toBeChecked();
+  await notify.check();
+  await expect.poll(async () => (await app()).notify).toBe(true);
 
   // The last numbers: told to the app.
   await away.selectOption('last');

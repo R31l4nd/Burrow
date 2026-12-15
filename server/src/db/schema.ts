@@ -143,6 +143,7 @@ export const terminalSessions = sqliteTable('terminal_sessions', {
   lastActivityAt: integer('last_activity_at').notNull(),
   sharedWith: text('shared_with').notNull().default('[]'),
   recording: integer('recording', { mode: 'boolean' }).notNull().default(false),
+  notify: integer('notify', { mode: 'boolean' }).notNull().default(true),
 });
 
 export const recordings = sqliteTable('recordings', {
@@ -425,8 +426,6 @@ export const reportSchedules = sqliteTable('report_schedules', {
   time: text('time').notNull(),
   cron: text('cron'),
   timeZone: text('time_zone').notNull(),
-  hostIds: text('host_ids'),
-  containers: text('containers'),
   channelIds: text('channel_ids'),
   selection: text('selection'),
   onlyAttention: integer('only_attention', { mode: 'boolean' }).notNull().default(false),

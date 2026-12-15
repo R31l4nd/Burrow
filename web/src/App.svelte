@@ -22,7 +22,7 @@
   import Transfers from './components/Transfers.svelte';
   import PasteClash from './components/PasteClash.svelte';
   import BugReport from './components/BugReport.svelte';
-  import { startActivity, stopActivity } from './lib/activity.svelte.js';
+  import { askAlong, startActivity, stopActivity } from './lib/activity.svelte.js';
   import Audit from './pages/Audit.svelte';
   import Files from './pages/Files.svelte';
   import GroupForm from './pages/GroupForm.svelte';
@@ -52,7 +52,7 @@
   import Share from './pages/Share.svelte';
   import { android, nativeSource, syncWidgetKey, type ChangedFile } from './lib/android.js';
   import { upload } from './lib/files.svelte.js';
-  import { connectHost } from './lib/sessions.svelte.js';
+  import { calls, connectHost, loadCalls } from './lib/sessions.svelte.js';
   import { data, loadAll } from './lib/data.svelte.js';
   import { countUse, pageKey, startUsage } from './lib/usage.js';
 
@@ -142,6 +142,7 @@
   // What runs on the server (the busy pill): admins start operations.
   $effect(() => {
     if (s?.user?.role !== 'admin' || inSetup) return;
+    askAlong(loadCalls);
     startActivity();
     // How Burrow runs (a proxy it was not told about, a full disk) and the open problem reports.
     inBackground(loadHints());
@@ -432,6 +433,7 @@
                (top right), a dot for image updates (bottom right). -->
           {#if item.id === 'containers' && alertState.unread}<span class="navbadge bad" data-testid="alerts-badge" aria-label={t('alerts.unread', { n: alertState.unread })}>{alertState.unread}</span>{/if}
           {#if item.id === 'containers' && updateCount()}<span class="navdot" data-testid="updates-badge" role="img" aria-label={t('updates.count', { n: updateCount() })} title={t('updates.count', { n: updateCount() })}></span>{/if}
+          {#if item.id === 'term' && calls.list.length}<span class="navbadge" data-testid="calls-badge" aria-label={t('term.callsWaiting', { n: calls.list.length })} title={t('term.callsWaiting', { n: calls.list.length })}>{calls.list.length}</span>{/if}
           {#if item.id === 'settings' && hints.h?.openReports}<span class="navbadge" data-testid="reports-badge" aria-label={t('bug.openCount', { n: hints.h.openReports })}>{hints.h.openReports}</span>{/if}
           {#if item.id === 'settings' && hintsToFix() && !appUpdate.apk}<span class="navdot" role="img" aria-label={t('hints.title')} title={t('hints.title')}></span>{/if}
           {#if item.id === 'settings' && appUpdate.apk}<span class="navdot" role="img" aria-label={t('android.updateAvailable', { version: appUpdate.apk.versionName })} title={t('android.updateAvailable', { version: appUpdate.apk.versionName })}></span>{/if}

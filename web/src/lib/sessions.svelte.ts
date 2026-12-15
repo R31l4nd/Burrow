@@ -1,4 +1,4 @@
-import type { TerminalSessionInfo } from '@burrow/shared';
+import type { SessionCallInfo, TerminalSessionInfo } from '@burrow/shared';
 import { ApiFailure, del, get, post, put } from './api.js';
 import { ask } from './confirm.svelte.js';
 import { t } from './i18n/index.svelte.js';
@@ -16,6 +16,30 @@ export async function loadSessions(): Promise<TerminalSessionInfo[]> {
   const list = await get<TerminalSessionInfo[]>('/api/terminal/sessions');
   if (mine === sessionsAsked) terms.list = list;
   return list;
+}
+
+// One's sessions waiting for one (3.0, sessions that call you): a program in it rang or sent a
+// notification while no one looked. Asked with the busy pill's look (lib/activity.svelte.ts).
+export const calls = $state<{ list: SessionCallInfo[] }>({ list: [] });
+let callsAsked = 0;
+export async function loadCalls(): Promise<void> {
+  const mine = ++callsAsked;
+  const list = await get<SessionCallInfo[]>('/api/terminal/calls');
+  if (mine === callsAsked) calls.list = list;
+}
+export const callOf = (id: string): SessionCallInfo | null => calls.list.find((c) => c.id === id) ?? null;
+/** Seen here: no longer waiting (the server forgets it too); a look already on its way does not bring it back. */
+export function answered(id: string): void {
+  if (!callOf(id)) return;
+  callsAsked++;
+  calls.list = calls.list.filter((c) => c.id !== id);
+}
+
+/** Its owner told when it calls, or not (3.0). */
+export async function notifySession(id: string, on: boolean): Promise<void> {
+  await put(`/api/terminal/sessions/${id}/notify`, { on });
+  terms.list = terms.list.map((x) => (x.id === id ? { ...x, notify: on } : x));
+  reread();
 }
 
 /** The list read again after a change that did happen: a failing read does not turn that change into a failure (AUDIT2 WEB-12). */
@@ -139,4 +163,4 @@ export function savePrefs(): void {
 }
 
 // Another account: the last one's sessions not in the tabs (audit 2026-11-23).
-onAccountChange(() => (terms.list = []));
+onAccountChange(() => ((terms.list = []), (calls.list = [])));

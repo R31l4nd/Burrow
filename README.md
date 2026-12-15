@@ -50,7 +50,9 @@ A made-up homelab; `e2e/tests/workspace-readme.spec.ts` makes these pictures.
 
 - **Terminals that keep running.** Close the tab, pick it up on your laptop:
   the same screen. Auto-complete from history, Fig specs, paths and container
-  names; snippets; a key bar on the phone; AI text-to-command.
+  names; snippets; a key bar on the phone; AI text-to-command. A session
+  that calls (a bell, or a program's notification: Claude Code waiting for
+  you) tells your phone while you look elsewhere.
 - **Files on every host.** Browse, upload (resumable), copy between hosts,
   edit with language servers (compose, Dockerfile, shell, YAML, JSON...),
   save through sudo, open a folder as a workspace with search, replace and git.

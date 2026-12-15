@@ -1,6 +1,6 @@
 {
   "name": "burrow",
-  "version": "2.30.6",
+  "version": "3.0.0",
   "private": true,
   "description": "Homelab management from your phone: persistent SSH terminals, files, container logs and AI analysis.",
   "license": "AGPL-3.0-only",
@@ -46,7 +46,10 @@
   "overrides": {
     "bash-language-server": {
       "zod": "4.6.7"
-    }
+    },
+    "minimatch": "11.0.13",
+    "css-what": "8.1.0",
+    "glob": "14.0.9"
   },
   "type": "module"
 }

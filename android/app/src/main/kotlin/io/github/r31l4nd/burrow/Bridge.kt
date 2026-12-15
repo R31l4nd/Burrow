@@ -265,6 +265,8 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
 
             // Burrow's own push (Push.kt): where it reaches this phone, if on.
             "pushState" -> answer(Result.success(pushState()))
+            // The UnifiedPush apps on the phone that can carry it: none, and the page says how to get one (3.0).
+            "pushCarriers" -> answer(Result.success(BridgeProtocol.obj("count" to UnifiedPush.getDistributors(activity).size)))
 
             // On: the phone's UnifiedPush distributor (asked once which, if
             // there are several); the address comes later as "pushEndpoint".
@@ -282,7 +284,20 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
             }
 
             // The home screen widget (2.11.0): how it gets its numbers away from home, and whether there is one.
-            "widgetState" -> answer(Result.success(BridgeProtocol.obj("away" to prefs.widgetAway, "placed" to Widget.placed(activity))))
+            "widgetState" -> answer(Result.success(BridgeProtocol.obj("away" to prefs.widgetAway, "placed" to Widget.placed(activity), "every" to prefs.checkEvery, "notify" to prefs.checkNotify)))
+            // How often Burrow is asked (the widget, and notifications without push), and whether it notifies (3.0, Checks.kt).
+            "setCheckEvery" -> {
+                val m = p.optInt("minutes")
+                if (m !in Checks.EVERY) return answer(Result.failure(IllegalArgumentException("unknown: $m")))
+                prefs.checkEvery = m
+                Checks.schedule(activity)
+                answer(Result.success(null))
+            }
+            "setCheckNotify" -> {
+                prefs.checkNotify = p.optBoolean("on")
+                Checks.schedule(activity)
+                answer(Result.success(null))
+            }
             // The widget's own key, for the page to tell Burrow (signed in on this phone).
             "widgetKey" -> background(answer) { BridgeProtocol.obj("publicKey" to WidgetKey.publicKey()) }
             "setWidgetAway" -> {

@@ -57,8 +57,6 @@ export function registerReportRoutes(app: FastifyInstance, ctx: Ctx, service: Re
       time: b.time,
       cron: b.kind === 'cron' ? b.cron : null,
       timeZone: b.timeZone,
-      hostIds: b.hostIds ? JSON.stringify(b.hostIds) : null,
-      containers: b.containers?.length ? JSON.stringify(b.containers) : null,
       channelIds: b.channelIds?.length ? JSON.stringify(b.channelIds) : null,
       selection: JSON.stringify(b.selection),
       onlyAttention: b.onlyAttention,

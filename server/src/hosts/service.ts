@@ -231,8 +231,13 @@ export function deleteHost(ctx: Ctx, id: number): Host {
     for (const s of tx.select().from(commandSchedules).all()) {
       if ((JSON.parse(s.hostIds) as number[]).includes(id)) tx.update(commandSchedules).set({ hostIds: withoutHost(s.hostIds, id) }).where(eq(commandSchedules.id, s.id)).run();
     }
-    for (const s of tx.select().from(reportSchedules).all()) {
-      if (s.hostIds && (JSON.parse(s.hostIds) as number[]).includes(id)) tx.update(reportSchedules).set({ hostIds: withoutHost(s.hostIds, id) }).where(eq(reportSchedules.id, s.id)).run();
+    // A report's rules for this host go with it: a new host given its id is none of theirs.
+    for (const s of tx.select({ id: reportSchedules.id, selection: reportSchedules.selection }).from(reportSchedules).all()) {
+      if (!s.selection) continue;
+      const sel = JSON.parse(s.selection) as { rules: { target: { hostId: number | null } | null }[] };
+      const rules = sel.rules.filter((r) => r.target?.hostId !== id);
+      if (rules.length === sel.rules.length) continue;
+      tx.update(reportSchedules).set({ selection: rules.length ? JSON.stringify({ ...sel, rules }) : null }).where(eq(reportSchedules.id, s.id)).run();
     }
     tx.update(hosts).set({ wakeVia: null }).where(eq(hosts.wakeVia, String(id))).run();
     tx.delete(uploads).where(eq(uploads.hostId, id)).run();

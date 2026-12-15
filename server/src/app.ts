@@ -432,6 +432,7 @@ export async function buildApp(deps: AppDeps): Promise<BurrowApp> {
   migrateNtfySetting(ctx);
   const notifier = new Notifier(ctx, deps.send);
   updater.notifier = notifier;
+  terminals.notifier = notifier;
   disk.notifier = notifier;
   uptime.notifier = notifier;
   registerChannelRoutes(app, ctx, notifier);
@@ -457,7 +458,7 @@ export async function buildApp(deps: AppDeps): Promise<BurrowApp> {
   registerCommandScheduleRoutes(app, ctx, scheduled);
   // The Android app's widget: its numbers, asked for or pushed when they change.
   const widget = new WidgetPusher(ctx, status, packages, deps.fetch ?? fetch);
-  registerWidgetRoutes(app, ctx, status, packages, widget);
+  registerWidgetRoutes(app, ctx, status, packages, widget, (userId) => terminals.calls(userId));
   registerPackageRoutes(app, ctx, packages);
   // The containers Burrow already knows on the host, to name the processes in them.
   hostStats.containerNames = async (hostId) => new Map((await docker.recent(hostId, 60_000, false)).containers.map((c) => [c.id, c.name]));

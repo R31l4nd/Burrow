@@ -3,7 +3,7 @@
   import { sessionLabel, type TerminalSessionInfo, type TerminalViewer } from '@burrow/shared';
   import { errorMessage } from '../lib/api.js';
   import { relativeTime, t } from '../lib/i18n/index.svelte.js';
-  import { closeSession, loadSessions, terms } from '../lib/sessions.svelte.js';
+  import { callOf, closeSession, loadSessions, terms } from '../lib/sessions.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
 
   // Every open session from every device: host, age, last activity and who
@@ -53,7 +53,9 @@
     {#each terms.list as s (s.id)}
       <div class="list-item" data-testid="session-row">
         <button class="main pick" onclick={() => onpick(s.id)}>
-          <span class="title">{sessionLabel(s, terms.list)} {#if s.id === current}<span class="badge">{t('term.thisOne')}</span>{/if}</span>
+          <span class="title">{sessionLabel(s, terms.list)} {#if s.id === current}<span class="badge">{t('term.thisOne')}</span>{/if}
+            {#if s.id !== current && callOf(s.id)}<span class="badge calling" data-testid="session-calling">{t('term.calling')}</span>{/if}</span>
+          {#if s.id !== current && callOf(s.id)?.text}<span class="sub calltext">{callOf(s.id)?.text}</span>{/if}
           <span class="sub">
             {t('term.started', { when: relativeTime(s.createdAt) })} | {t('term.active', { when: relativeTime(s.lastActivityAt) })}
           </span>
@@ -81,5 +83,11 @@
     text-align: left;
     cursor: pointer;
     padding: 0;
+  }
+
+  /* Waiting for you (3.0): in the accent, as the dot on its tab and the count on the menu. */
+  .badge.calling {
+    background: var(--accent);
+    color: var(--accent-text);
   }
 </style>

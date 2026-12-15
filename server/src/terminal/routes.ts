@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
-import { clientMessage, completionRunInput, createSessionInput, recordSessionInput, renameSessionInput, shareSessionInput, type ServerMessage } from '@burrow/shared';
+import { clientMessage, completionRunInput, createSessionInput, notifySessionInput, recordSessionInput, renameSessionInput, shareSessionInput, type ServerMessage } from '@burrow/shared';
 import type { Ctx } from '../context.js';
 import { actor, HttpError, noContent, parse, requireAuth } from '../http.js';
 import type { TerminalManager } from './manager.js';
@@ -92,6 +92,7 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, manager: 
         else if (msg.t === 'scroll') manager.scroll(id, viewerId, msg.lines);
         else if (msg.t === 'history') void manager.history(id, viewerId, msg.mouse ?? false);
         else if (msg.t === 'redraw') manager.redraw(id, viewerId);
+        else if (msg.t === 'seen') manager.seen(id, viewerId, msg.on);
         else send({ t: 'pong' });
       } catch (err) {
         if (!failed) ctx.log.error({ err, session: id }, 'terminal: a message from a viewer could not be handled');
@@ -148,6 +149,15 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, manager: 
   app.put('/api/terminal/sessions/:id/recording', { config: { stepUp: true } }, async (req) => {
     const { on } = parse(recordSessionInput, req.body);
     return manager.setRecording(mine(req), on, actor(req));
+  });
+
+  // One's own sessions waiting for one (3.0): the badges, asked with the busy pill's look.
+  app.get('/api/terminal/calls', { config: { auth: 'user' } }, async (req) => manager.calls(requireAuth(req).user.id));
+
+  // Told when it calls, or not (3.0): the owner's own notifications, no step-up.
+  app.put('/api/terminal/sessions/:id/notify', { config: { auth: 'user' } }, async (req) => {
+    const { on } = parse(notifySessionInput, req.body);
+    return manager.setNotify(mine(req), on);
   });
 
   // What was shared with me, and watching it: anyone signed in, an operator

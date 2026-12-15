@@ -14,6 +14,8 @@
          background on request (a notification with Stop). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The checks of Checks.kt kept after a restart of the phone (a persisted job). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- A terminal bell buzzes (navigator.vibrate in the page). -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- A newer app from this Burrow: Android's installer, after asking. -->
@@ -157,6 +159,12 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info" />
         </receiver>
+
+        <!-- Burrow asked now and then for the widget and, without push, for notifications (Checks.kt). -->
+        <service
+            android:name=".CheckJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Burrow's own push, through the phone's UnifiedPush distributor (Push.kt). -->
         <service

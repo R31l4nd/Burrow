@@ -257,8 +257,11 @@ test('a schedule opened and saved keeps what it had: off, UTC, its hosts; none o
     }, [method, url, body] as const) as Promise<{ status: number; json: T }>;
   const hosts = (await api<{ id: number; name: string }[]>('GET', '/api/hosts')).json;
   const sshd = hosts.find((h) => h.name === 'test-sshd')!.id;
-  // An older one: off, never run, in UTC, for one container on one host.
-  const made = await api<{ id: number }>('POST', '/api/reports/schedules', { name: 'Kept as it was', enabled: false, kind: 'daily', day: 1, time: '07:15', timeZone: 'UTC', hostIds: [sshd], containers: ['burrowtest-web'] });
+  // One made elsewhere: off, never run, in UTC, for one container on one host.
+  const levels = ['fatal', 'error', 'warn'];
+  const window = { kind: 'since_last', n: 500 };
+  const selection = { rules: [{ target: null, window, levels, skip: true }, { target: { hostId: sshd, project: null, container: 'burrowtest-web' }, window, levels, skip: false }] };
+  const made = await api<{ id: number }>('POST', '/api/reports/schedules', { name: 'Kept as it was', enabled: false, kind: 'daily', day: 1, time: '07:15', timeZone: 'UTC', selection });
   expect(made.status).toBe(200);
   // None of the channels, said explicitly: refused, not "all".
   expect((await api('PUT', `/api/reports/schedules/${made.json.id}`, { name: 'x', enabled: false, kind: 'daily', day: 1, time: '07:15', timeZone: 'UTC', channelIds: [] })).status).toBe(400);

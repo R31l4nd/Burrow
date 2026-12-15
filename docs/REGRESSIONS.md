@@ -1025,6 +1025,12 @@ sizes of workspace-sizes.spec.ts.
 | 2026-11-23 audit | Changing the server left the widget's key and numbers of the old one | `android/app/src/androidTest/kotlin/io/github/r31l4nd/burrow/ServerChangeTest.kt :: changingTheServerForgetsTheOldOnesKeys` |
 | 2026-11-23 audit | A direct session through the tunnel counted as using it only once connected: the tunnel could go down while it connected | `android/app/src/androidTest/kotlin/io/github/r31l4nd/burrow/WireGuardTest.kt :: w6_aTunnelStartedForASessionStaysUpAtHome` |
 | 2026-11-23 audit | The tunnel's password was offered to any proxy on the phone, not only its own port | `android/app/src/test/kotlin/io/github/r31l4nd/burrow/WireGuardRulesTest.kt :: theSecretIsOfferedOnlyToAProxyOnThePhone` |
+| 2026-12-15 audit | A terminal tab left open on a computer counted as looked at while its person was away: a session that called told no phone | `web/src/lib/presence.test.ts :: on a computer: while a key or the mouse was used lately, not once the person is away` |
+| 2026-12-15 audit | A session whose connection was lost forgot it was waiting for you, and could push twice within the minute once attached again | `server/test/integration/calls.test.ts :: attached again after its connection was lost: still waiting for you, and not told twice within the minute (audit 2026-12-15 A3)` |
+| 2026-12-15 audit | nginx -t inside a container ran without a fresh confirmation | `server/test/integration/access.test.ts :: what must ask does ask, by the list above and not by the routes` |
+| 2026-12-15 audit | A deleted host left its report rules, so a new host that got its id was read under them | `server/test/unit/scheduled-commands.test.ts :: leaves the schedules, the reports and the wake relays: a new host given its id is no target of theirs` |
+| 2026-12-15 gate | The terminal's connection was made anew with every look for sessions waiting for you: a session that could not open tried again and again | `e2e/tests/terminal.spec.ts :: a session the server cannot open: its reason said with Try again, no reconnecting for ever (A3-WEB-02)` |
+| 2026-12-15 gate | A report finished before the page was opened came back in the busy pill with each load, over the page | `web/src/lib/activity.test.ts :: one finished before this page first looked is not brought back by each load; one that finishes while it looks is (the 3.0 gate)` |
 
 ## Retired
 

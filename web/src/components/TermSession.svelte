@@ -11,9 +11,10 @@
   import { snippetsFor } from '../lib/snippetscope.js';
   import { t } from '../lib/i18n/index.svelte.js';
   import { refreshSession } from '../lib/session.svelte.js';
-  import { loadSessions, prefs, terms } from '../lib/sessions.svelte.js';
+  import { answered, loadSessions, prefs, terms } from '../lib/sessions.svelte.js';
   import type { TerminalConnection, ConnState } from '../lib/terminal.js';
   import { attach, detach } from '../lib/termpool.js';
+  import { seenNow } from '../lib/presence.js';
   import { toast, inBackground } from '../lib/ui.svelte.js';
 
   // One terminal session on screen: its connection (kept when it goes,
@@ -147,17 +148,48 @@
       },
     }));
     conn = c;
+    // Someone sees the session here (3.0, sessions that call you): on the screen and the page in
+    // front, the app not in the background. A call from it is then seen, not sent to the phone.
+    // On a computer also someone at it lately (lib/presence.ts): a tab left on screen while they are
+    // away lets the call go out (audit 2026-12-15 A1). Told when it changes, looked at again every 15 s
+    // and at the first key or click back.
+    let paused = false;
+    let told: boolean | null = null;
+    const tellSeen = () => {
+      const on = seenNow(paused);
+      if (on === told) return;
+      told = on;
+      c.send({ t: 'seen', on });
+      // Not tracked: the calls change with every look, and this effect is the connection itself (it
+      // was made anew each time, the 3.0 gate: a session that could not open tried again and again).
+      if (on) untrack(() => answered(id));
+    };
+    tellSeen();
+    const recheck = setInterval(tellSeen, 15_000);
+    const back = () => told === false && tellSeen();
+    window.addEventListener('pointerdown', back);
+    window.addEventListener('keydown', back);
     // Back in sight, the network back, or the app back in front: the
     // connection checked (it can look open and be gone), else made again now.
-    const onVisible = () => document.visibilityState === 'visible' && c.nudge();
+    const onVisible = () => {
+      tellSeen();
+      if (document.visibilityState === 'visible') c.nudge();
+    };
     const nudge = () => c.nudge();
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', nudge);
-    const offResumed = android?.on('resumed', nudge);
+    const offResumed = android?.on('resumed', () => ((paused = false), tellSeen(), nudge()));
+    const offPaused = android?.on('paused', () => ((paused = true), tellSeen()));
     return () => {
+      clearInterval(recheck);
+      window.removeEventListener('pointerdown', back);
+      window.removeEventListener('keydown', back);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', nudge);
       offResumed?.();
+      offPaused?.();
+      // Out of sight (kept connected for a while): no longer seen here.
+      c.send({ t: 'seen', on: false });
       detach(id);
       conn = null;
     };

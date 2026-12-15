@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ask, askText } from '../lib/confirm.svelte.js';
   import { compareVersions, PROJECT_URL, projectPublished, type AuthState, type DeviceHostResult, type DeviceInfo } from '@burrow/shared';
-  import { android, refreshAndroidInfo, type AllFilesStatus, type AndroidInfo, type WidgetAway } from '../lib/android.js';
+  import { android, refreshAndroidInfo, type AllFilesStatus, type AndroidInfo, type WidgetAway, type WidgetState } from '../lib/android.js';
   import { switchAllFiles } from '../lib/allfiles.js';
   import { installAppUpdate } from '../lib/appupdate.svelte.js';
   import { nativeDownloads, percentOf } from '../lib/downloads.svelte.js';
@@ -37,7 +37,7 @@
     if (info?.phoneAllFiles) void android?.phoneAllFiles().then((s) => (allFiles = s), () => {});
   });
   // The home screen widget (2.11.0): away from home, through the tunnel, the last numbers, or by push.
-  let widget = $state<{ away: WidgetAway; placed: boolean } | null>(null);
+  let widget = $state<WidgetState | null>(null);
   $effect(() => {
     if (info?.widget) void android?.widgetState().then((s) => (widget = s), () => {});
   });
@@ -56,6 +56,20 @@
       toast(t('android.widgetSaved'));
     } catch (err) {
       widget = { ...widget, away: was };
+      toast(errorMessage(err), 'error');
+    }
+  }
+  // How often the app asks Burrow (3.0): one interval for the widget and the notifications without push.
+  async function setCheck(change: { every?: number; notify?: boolean }) {
+    if (!android || !widget) return;
+    const was = widget;
+    try {
+      if (change.every !== undefined) await android.setCheckEvery(change.every);
+      if (change.notify !== undefined) await android.setCheckNotify(change.notify);
+      widget = { ...widget, ...change };
+      toast(t('android.widgetSaved'));
+    } catch (err) {
+      widget = was;
       toast(errorMessage(err), 'error');
     }
   }
@@ -341,6 +355,24 @@
         <span class="field-help"><HelpTip text={t('help.androidWidget')} /></span>
       </div>
       {#if !widget.placed}<p class="dim small" data-testid="widget-none">{t('android.widgetNone')}</p>{/if}
+      {#if widget.every !== undefined}
+        <div class="field-wrap">
+          <label class="field">
+            <span>{t('android.checkEvery')}</span>
+            <select value={String(widget.every)} onchange={(e) => setCheck({ every: Number(e.currentTarget.value) })} data-testid="check-every">
+              <option value="15">{t('android.minutes', { n: 15 })}</option>
+              <option value="30">{t('android.minutes', { n: 30 })}</option>
+              <option value="60">{t('android.hours', { n: 1 })}</option>
+              <option value="180">{t('android.hours', { n: 3 })}</option>
+            </select>
+          </label>
+          <span class="field-help"><HelpTip text={t('help.androidCheck')} /></span>
+        </div>
+        <label class="check">
+          <input type="checkbox" checked={widget.notify} onchange={(e) => setCheck({ notify: e.currentTarget.checked })} data-testid="check-notify" />
+          {t('android.checkNotify')}
+        </label>
+      {/if}
     {/if}
     {#if !info.screenshotsFixed}
       <div class="row">

@@ -5,7 +5,7 @@ import { LiveSession, type Row } from '../../src/terminal/live.js';
 // sequence: only a report right after an Enter someone typed goes into the history (A3-SRV-13).
 const osc = (s: string) => `\x1b]${s}\x07`;
 const b64 = (s: string) => Buffer.from(s).toString('base64');
-const row: Row = { id: 'x', hostId: 1, userId: 1, mode: 'memory', tmuxName: null, title: null, createdAt: 0, lastActivityAt: 0, sharedWith: '[]', recording: false };
+const row: Row = { id: 'x', hostId: 1, userId: 1, mode: 'memory', tmuxName: null, title: null, createdAt: 0, lastActivityAt: 0, sharedWith: '[]', recording: false, notify: true };
 
 describe('commands the shell integration reports', () => {
   it('only the one an Enter started is recorded, not one a file or the motd prints (A3-SRV-13)', async () => {

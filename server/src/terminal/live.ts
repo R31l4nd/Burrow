@@ -1,4 +1,5 @@
 import headlessPkg from '@xterm/headless';
+import { watchCalls } from './calls.js';
 import serializePkg from '@xterm/addon-serialize';
 import unicodePkg from '@xterm/addon-unicode11';
 import type { Client, ClientChannel, SFTPWrapper } from 'ssh2';
@@ -36,6 +37,8 @@ export interface Viewer {
   watcherId: number | null;
   /** A fresh screen asked for and not sent yet: one more asked meanwhile is the same one. */
   redrawing?: boolean;
+  /** The session is on a screen someone can see there (ClientMessage seen): a call from it is seen, not sent. */
+  seen?: boolean;
 }
 
 export type Row = typeof terminalSessions.$inferSelect;
@@ -127,6 +130,10 @@ export class LiveSession {
   /** When Enter was typed and not yet matched by a command the integration reported (A3-SRV-13). */
   enters: number[] = [];
   sftp: Promise<SFTPWrapper> | null = null;
+  /** A program here called for the person while no one looked (3.0): until someone looks or types. */
+  attention: { at: number; text: string | null } | null = null;
+  /** When its owner was last told of a call: not again within a minute. */
+  toldAt = 0;
 
   constructor(
     readonly row: Row,
@@ -141,6 +148,7 @@ export class LiveSession {
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = '11';
     this.#watchShell();
+    watchCalls(this.term, (text) => this.onCall?.(text));
     let dec: TextDecoder;
     try {
       dec = new TextDecoder(encoding);
@@ -152,6 +160,13 @@ export class LiveSession {
 
   onShellChange: (() => void) | null = null;
   onCommand: ((command: string) => void) | null = null;
+  onCall: ((text: string | null) => void) | null = null;
+
+  /** Someone has the session on a screen they can see. */
+  get seen(): boolean {
+    for (const v of this.viewers.values()) if (v.seen) return true;
+    return false;
+  }
 
   #setShell(patch: Partial<ShellState>): void {
     const next = { ...this.shell, ...patch };

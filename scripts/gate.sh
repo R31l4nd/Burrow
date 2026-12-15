@@ -412,6 +412,8 @@ check_e2e() {
   app_inputs > "$STATE/e2e-app"
   e2e_helpers > "$STATE/e2e-helpers"
   date +%s%N | tee "$STATE/e2e-stamp" > e2e/test-results/.gate-stamp 2>/dev/null || true
+  # Where the time went, kept for the next speed-up (audit 2026-12-15 A9).
+  $NODE node scripts/e2e-times.mjs | tee "$STATE/e2e-times.txt" || true
   [ $rc -eq 0 ] || return 1
   local flaky
   flaky="$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/e2e.log" | grep -A40 -E '^ +[0-9]+ flaky$' | grep -E '^ +\[' | sed 's/^ *//' || true)"
@@ -453,11 +455,18 @@ docker builder prune -f --keep-storage 40GB >/dev/null 2>&1 || true
 
 echo; echo "==================== gate ===================="
 fail=0
+# The steps' times kept too (.gate/times.txt), beside e2e's per spec (A9).
+{
+  date -u +%FT%TZ
+  for i in "${!STEPS[@]}"; do
+    printf '  %-12s %-5s %s\n' "${STEPS[$i]}" "${RESULTS[$i]}" "${DURS[$i]:-}"
+  done
+  echo "  total: $(( SECONDS / 60 ))m"
+} > "$STATE/times.txt"
+tail -n +2 "$STATE/times.txt"
 for i in "${!STEPS[@]}"; do
-  printf '  %-12s %-5s %s\n' "${STEPS[$i]}" "${RESULTS[$i]}" "${DURS[$i]:-}"
   case "${RESULTS[$i]}" in FAIL | SKIP) fail=1 ;; esac
 done
-echo "  total: $(( SECONDS / 60 ))m"
 
 echo "  logs: $LOGDIR"
 [ $fail -eq 0 ] && echo "  GATE PASSED" || echo "  GATE FAILED"

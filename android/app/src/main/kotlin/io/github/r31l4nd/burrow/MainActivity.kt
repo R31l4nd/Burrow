@@ -241,12 +241,17 @@ class MainActivity : AppCompatActivity() {
         // Back in front: the page checks its live connections (a terminal's
         // may look open and be gone after a while in the background).
         bridge.emit("resumed", null)
+        // The checks for the widget and for notifications without push, as things stand now (Checks.kt).
+        Checks.schedule(this)
         // Back from the background, perhaps home or away now.
         if (app.wireguard.configured) app.wireguard.decide(origin) { if (!isDestroyed) tunnelChanged(it) }
     }
 
     override fun onPause() {
         shake.stop()
+        // In the background, or the screen off: the page's terminals are no longer seen, so a
+        // terminal that calls tells this phone (3.0). The page may still count as visible.
+        if (::web.isInitialized) bridge.emit("paused", null)
         super.onPause()
     }
 

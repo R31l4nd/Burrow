@@ -69,6 +69,15 @@ a word before.
 SECURITY.md lists the advisories that were judged not to apply; keep it in
 step.
 
+`overrides` in the root `package.json` lift a dependency of a dependency
+past an advisory its parent has not taken in yet: `minimatch` (under
+bash-language-server's editorconfig and @fastify/static's glob), `glob`
+(@fastify/static 10) and `css-what` (the markdown language server's
+node-html-parser), all since 3.0 (audit 2026-12-15 A7). Drop each once its
+parent depends on a fixed version (`npm ls <name>` without the override
+shows it); the integration tests of the language servers and the static
+files are what would break.
+
 ### Problem reports
 
 People report problems from inside Burrow (Settings -> Reports received);

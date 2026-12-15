@@ -1,6 +1,5 @@
 import type { AiUsage, Risk } from './ai.js';
 import { DEFAULT_SELECTION, logSelection, type LogSelection } from './logselect.js';
-import { MAX_SOURCE_SUBJECT } from './logfiles.js';
 import { plural } from './plural.js';
 import { z } from 'zod';
 
@@ -117,7 +116,8 @@ export type ChannelInput = z.infer<typeof channelInput>;
 
 /** One message, before each channel shapes it. */
 export interface Notice {
-  topic: NotifyTopic | 'test';
+  // 'sessions': a terminal session calling its owner (3.0); to that person's own devices only, never a channel.
+  topic: NotifyTopic | 'test' | 'sessions';
   title: string;
   /** Plain text, a few lines. */
   body: string;
@@ -165,10 +165,6 @@ export interface ReportSchedule {
   time: string;
   cron: string | null;
   timeZone: string;
-  /** null: every Docker host. */
-  hostIds: number[] | null;
-  /** null: every container; else container names (and stack names). */
-  containers: string[] | null;
   /** null: every channel that has reports on; else these channels. */
   channelIds: number[] | null;
   /** Which log lines of which containers are read (a default rule and exceptions). */
@@ -196,9 +192,6 @@ export const scheduleInput = z
       .default('08:00'),
     cron: z.string().trim().max(100).nullable().default(null),
     timeZone: z.string().min(1).max(64),
-    hostIds: z.array(z.number().int().positive()).max(100).nullable().default(null),
-    // Containers, stacks and log files (as their subject).
-    containers: z.array(z.string().max(MAX_SOURCE_SUBJECT)).max(500).nullable().default(null),
     // null: every channel that takes reports; a list: those. An empty list
     // is refused, not taken for "all" (audit WP-06).
     channelIds: z.array(z.number().int().positive()).min(1, 'Choose at least one channel, or all of them.').max(50).nullable().default(null),

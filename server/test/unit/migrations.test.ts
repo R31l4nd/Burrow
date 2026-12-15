@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { logSelection } from '@burrow/shared';
 import { migrate, openDb } from '../../src/db/index.js';
 
 // An update from any release: a database as each release left it (its
@@ -94,6 +95,8 @@ function keyOf(db: Database.Database, t: string, common: string[]): string[] {
 const CHANGED: Record<string, string> = {
   // The built-in host rule gets the new 'busy' event (CPU or memory high for a while).
   'alert_rules.events': '0026_host_busy.sql',
+  // An older schedule's host and container lists become rules (3.0).
+  'report_schedules.selection': '0053_report_lists_to_rules.sql',
 };
 
 /**
@@ -156,5 +159,53 @@ describe('the write-ahead log', () => {
     } finally {
       db.$client.close();
     }
+  });
+});
+
+// 3.0 (audit 2026-12-15 A12): an older schedule's host and container lists become rules of its
+// selection, as the Reports page made them when such a schedule was saved, and the lists are gone.
+describe("an older report schedule's host and container lists", () => {
+  it('become rules: what it read before is still read; too many for a selection, more rather than less', () => {
+    const dir = join(work, 'lists');
+    const upto = FILES.indexOf('0052_session_notify.sql') + 1;
+    cpSync(DIR, dir, { recursive: true, filter: (src) => src === DIR || src.replace(/\/$/, '') === DIR.replace(/\/$/, '') || FILES.slice(0, upto).some((f) => src.endsWith(`/${f}`)) });
+    const file = join(work, 'lists.sqlite');
+    const old = new Database(file);
+    migrate(old, dir);
+    const errors = { target: null, window: { kind: 'hours', n: 24 }, levels: ['error'], skip: false };
+    const add = (name: string, hostIds: unknown, containers: unknown, selection: unknown = null) =>
+      old
+        .prepare('INSERT INTO report_schedules (name, kind, host_ids, containers, selection, created_at) VALUES (?, ?, ?, ?, ?, 0)')
+        .run(name, 'weekly', typeof hostIds === 'string' || hostIds === null ? hostIds : JSON.stringify(hostIds), containers === null ? null : JSON.stringify(containers), selection === null ? null : JSON.stringify(selection));
+    add('hosts', [1, 2], null);
+    add('names', null, ['web'], { rules: [errors] });
+    add('both', [3], ['db', 'cache']);
+    add('many hosts', Array.from({ length: 30 }, (_, i) => i + 1), ['a', 'b', 'c', 'd', 'e']);
+    add('many names', null, Array.from({ length: 60 }, (_, i) => `c${i}`));
+    add('broken', 'garbage', null);
+    add('none', null, null, { rules: [errors] });
+    old.close();
+
+    const db = openDb(file);
+    const cols = (db.$client.prepare('PRAGMA table_info(report_schedules)').all() as Column[]).map((c) => c.name);
+    expect(cols).not.toContain('host_ids');
+    expect(cols).not.toContain('containers');
+    const sel = (name: string) => {
+      const r = db.$client.prepare('SELECT selection FROM report_schedules WHERE name = ?').get(name) as { selection: string | null };
+      return r.selection === null ? null : logSelection.parse(JSON.parse(r.selection));
+    };
+    const targets = (name: string) => sel(name)!.rules.map((r) => [r.target, r.skip]);
+    const t = (hostId: number | null, project: string | null, container: string | null) => ({ hostId, project, container });
+    expect(targets('hosts')).toEqual([[null, true], [t(1, null, null), false], [t(2, null, null), false]]);
+    // The first rule's window and levels carried over to the rules made.
+    expect(sel('names')!.rules).toEqual([{ ...errors, skip: true }, { ...errors, target: t(null, 'web', null) }, { ...errors, target: t(null, null, 'web') }]);
+    expect(targets('both')).toEqual([[null, true], [t(3, 'db', null), false], [t(3, null, 'db'), false], [t(3, 'cache', null), false], [t(3, null, 'cache'), false]]);
+    // 300 rules would not fit: the names on any host, the lists' hosts not kept.
+    expect(targets('many hosts')).toEqual([[null, true], ...['a', 'b', 'c', 'd', 'e'].flatMap((n) => [[t(null, n, null), false], [t(null, null, n), false]])]);
+    // 120 would not fit either: everything is read.
+    expect(targets('many names')).toEqual([[null, false]]);
+    expect(sel('broken')).toBeNull();
+    expect(sel('none')).toEqual({ rules: [errors] });
+    db.$client.close();
   });
 });

@@ -19,7 +19,7 @@ export default defineConfig({
   // The web app's code coverage and the controls pressed, over the whole run (tests/fixtures.ts).
   globalSetup: './tests/coverage-setup.ts',
   globalTeardown: './tests/coverage-teardown.ts',
-  reporter: [['list'], ['html', { open: 'never' }]],
+  reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'test-results/results.json' }]],
   // Playwright empties its output folder at every start: the failures'
   // screenshots and traces go in their own, so the coverage, the presses
   // and the pages seen (test-results/coverage, pressed, ...) outlive a

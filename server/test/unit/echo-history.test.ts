@@ -5,7 +5,7 @@ import { LiveSession, type Row } from '../../src/terminal/live.js';
 // sudo's prompt is not). tmux behind on fast output redraws its screen in place rather than scrolling
 // it: the echo moves up over the row of the Enter, the server's copy never scrolls (a flaky
 // integration test, "goes through tmux's own history", reproduced under load: 11 of 15 missed).
-const row: Row = { id: 'x', hostId: 1, userId: 1, mode: 'tmux', tmuxName: 'burrow-x', title: null, createdAt: 0, lastActivityAt: 0, sharedWith: '[]', recording: false };
+const row: Row = { id: 'x', hostId: 1, userId: 1, mode: 'tmux', tmuxName: 'burrow-x', title: null, createdAt: 0, lastActivityAt: 0, sharedWith: '[]', recording: false, notify: true };
 let live: LiveSession;
 const out = (d: string) => new Promise<void>((r) => live.term.write(d, r));
 // tmux's redraw: every row written again in place, no line feed.

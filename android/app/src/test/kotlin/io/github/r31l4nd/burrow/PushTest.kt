@@ -27,6 +27,17 @@ class PushTest {
         assertTrue(n.high)
         assertFalse(Push.notice(JSONObject("""{"priority":3}""")).high)
         assertTrue(Push.notice(JSONObject("""{"priority":4}""")).high)
+        assertEquals("alerts", n.channel)
+    }
+
+    /** A terminal calling (3.0) comes on a channel of its own, opening that session. */
+    @Test
+    fun aSessionThatCallsHasItsOwnChannel() {
+        val n = Push.notice(JSONObject("""{"topic":"sessions","page":"/term/abc_-1","title":"web: waiting for you","body":"Claude needs your permission","priority":4}"""))
+        assertEquals("sessions", n.channel)
+        assertEquals("#/term/abc_-1", n.page)
+        assertEquals("sessions:/term/abc_-1", n.tag)
+        assertTrue(n.high)
     }
 
     /** A page that is not Burrow's own (another site, a scheme) opens Burrow's start instead. */

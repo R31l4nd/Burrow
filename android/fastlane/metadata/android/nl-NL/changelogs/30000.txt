@@ -1,0 +1,2 @@
+Sessies die je roepen: een terminal die belt of een melding stuurt (Claude Code die op antwoord wacht) terwijl je ergens anders kijkt, staat op "Wacht op jou" en laat je telefoon het weten. Eigen meldingskanaal; tikken opent de sessie.
+Zonder ntfy vraagt de app Burrow af en toe (standaard elke 15 min) naar die sessies en nieuwe meldingen; de widget ververst mee. De app zegt het als er geen app is die push bezorgt.

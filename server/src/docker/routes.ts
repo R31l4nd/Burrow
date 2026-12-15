@@ -111,7 +111,8 @@ export function registerDockerRoutes(app: FastifyInstance, ctx: Ctx, monitor: Do
    * `nginx -t` inside a container (SWAG, nginx): checks the configuration
    * as that nginx sees it, including a file just saved into its bind mount.
    */
-  app.post('/api/docker/:hostId/nginx-test', async (req) => {
+  // Runs a command inside a container on the host: a fresh confirmation, as every action on a host (audit 2026-12-15 A5).
+  app.post('/api/docker/:hostId/nginx-test', { config: { stepUp: true } }, async (req) => {
     const hostId = idParam(req, 'hostId');
     getHost(ctx, hostId);
     const { container } = parse(z.object({ container: z.string().regex(CONTAINER_NAME) }), req.body);

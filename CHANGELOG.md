@@ -6,6 +6,32 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-15
+
+### Breaking
+
+- A report schedule no longer has host and container lists (`hostIds`, `containers` in the API, from before log selections): an update turns an older schedule's lists into rules of its selection, as the Reports page did when such a schedule was saved. When that would take more rules than a selection holds (100), the names count on every host, and with more names still everything is read: more rather than less. Its package updates now come from every host. A script that still sends the lists: give a `selection` instead (the lists are ignored).
+
+### Added
+
+- Sessions that call you: a program in a terminal that rings the bell or sends a notification (OSC 9, OSC 777 notify, kitty's OSC 99; Claude Code waiting for an answer) while no one looks at that session marks it "Waiting for you" on its tab, in the list of sessions and on the Terminal menu item, and tells its owner's phone and browsers, at most once a minute. A tap opens the session; looking at it or typing answers it. On a computer a session on screen counts as looked at while a key or the mouse was used in the last 3 minutes, so a tab left open while you are away still lets the phone know. The notification gives the program's words in quotes, as the program's. *Tell me when it calls* in the session's menu turns the notifications off per session. The Android app shows them on a channel of their own, *Terminals waiting for you*.
+- Without ntfy, the Android app still notifies: it asks Burrow now and then (*Ask Burrow every*: 15 minutes by default, 30 minutes, 1 or 3 hours), at home straight and away through its tunnel for a few seconds, and terminals waiting for you and new alerts become notifications. One interval for this and the widget, which is refreshed from the same answer; *Notifications without ntfy too* turns it off. It is on after this update when the app has no push set up: away from home the app then opens its tunnel for a few seconds every 15 minutes; ask less often or turn it off under *Settings, Android app*. Android may run it later while the phone sleeps; push through ntfy stays within seconds.
+- The Android app says when there is no UnifiedPush app on the phone to carry Burrow's notifications, with links to ntfy on F-Droid and Google Play; installed and back in the app, it no longer says so.
+
+### Security
+
+- `nginx -t` in a container (the editor's check of a web server's configuration) asks for a fresh confirmation, as every other command on a host does.
+- The language servers' and the static file server's dependencies past their advisories (minimatch, glob, css-what): `npm audit` finds nothing.
+
+### Fixed
+
+- A deleted host takes the report rules made for it along: a new host that got its id was read under that rule.
+- A report that had finished before a page was opened no longer comes back in the busy pill with each load, over what was on the page.
+
+### Verified
+
+- The gate, the Android app's test on an emulator (with the update from 2.30.6), and a fresh install. A session out of sight that calls: its tab, the list and the menu marked, the push to the owner's phone opened (integration and e2e); attached again after a lost connection it still waits and is not told twice; the migration of older report schedules from every earlier schema.
+
 ## [2.30.6] - 2026-12-11
 
 2.30.5 was tagged but not released: the CI's gate found the Go advisories below, published after the local gate ran. This release carries 2.30.5's fixes too.

@@ -612,7 +612,7 @@ test("this browser's own push: blocked said, turned on, a test reaches it, off a
   await context.grantPermissions(['notifications']);
   await page.reload();
   await toggle.click();
-  await expect(card.getByTestId('push-state')).toHaveText('On: alerts, reports and updates can reach this device.');
+  await expect(card.getByTestId('push-state')).toHaveText('On: alerts, reports, updates and terminals waiting for you can reach this device.');
   await expect(toggle).toHaveText('Turn off');
   const [d] = await mine();
   expect(d).toMatchObject({ kind: 'webpush', label: expect.stringMatching(/^Chrome \| /) });
@@ -641,7 +641,7 @@ test("this browser's own push: blocked said, turned on, a test reaches it, off a
 
   // Still on after a reload; taken off from another device (Settings there), this one reads off and lets go of its subscription.
   await page.reload();
-  await expect(card.getByTestId('push-state')).toHaveText('On: alerts, reports and updates can reach this device.');
+  await expect(card.getByTestId('push-state')).toHaveText('On: alerts, reports, updates and terminals waiting for you can reach this device.');
   await api(page, 'DELETE', `/api/push/devices/${d!.id}`);
   await page.reload();
   await expect(card.getByTestId('push-state')).toHaveText('Off on this device.');

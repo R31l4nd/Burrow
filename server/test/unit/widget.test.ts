@@ -4,7 +4,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import type { Host, WidgetSummary } from '@burrow/shared';
 import { alerts, devices, hostPackages, pushSubscriptions } from '../../src/db/schema.js';
-import { widgetMessage } from '../../src/android/widget.js';
+import { widgetCalls, widgetMessage } from '../../src/android/widget.js';
 import { makeApp, setupAdmin } from '../helpers.js';
 
 // The Android app's widget (2.11.0): counts only; pushed to the devices that
@@ -134,3 +134,15 @@ describe("the widget's numbers", () => {
   });
 });
 
+
+describe('the sessions waiting, for the app that checks instead of push (3.0)', () => {
+  it('the newest five, their names and words short', () => {
+    const calls = Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, name: `n${i}`, at: new Date(Date.UTC(2026, 0, 1, 12, i)).toISOString(), text: i === 6 ? 'w'.repeat(300) : null }));
+    calls[6]!.name = 'x'.repeat(80);
+    const out = widgetCalls(calls);
+    expect(out.map((c) => c.id)).toEqual(['s6', 's5', 's4', 's3', 's2']);
+    expect(out[0]!.name).toHaveLength(40);
+    expect(out[0]!.text).toHaveLength(100);
+    expect(out[1]!.text).toBeNull();
+  });
+});

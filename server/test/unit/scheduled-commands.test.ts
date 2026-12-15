@@ -61,12 +61,14 @@ describe('a deleted host (audit 2026-11-09)', () => {
     const now = t.clock.now;
     t.ctx.db.insert(cs).values({ name: 'nightly', command: 'docker system prune -af', hostIds: JSON.stringify([a.id, b.id]), enabled: true, kind: 'daily', day: 1, time: '03:00', cron: null, timeZone: 'UTC', timeoutMinutes: 5, createdAt: now, updatedAt: now }).run();
     const report = t.ctx.db.select().from(rs).all()[0];
-    if (report) t.ctx.db.update(rs).set({ hostIds: JSON.stringify([b.id]) }).where(eq(rs.id, report.id)).run();
+    // A report's rules for that host too (3.0: what its host list did before).
+    const rule = (hostId: number | null, skip: boolean) => ({ target: hostId === null ? null : { hostId, project: null, container: null }, window: { kind: 'since_last', n: 500 }, levels: ['error'], skip });
+    if (report) t.ctx.db.update(rs).set({ selection: JSON.stringify({ rules: [rule(null, true), rule(a.id, false), rule(b.id, false)] }) }).where(eq(rs.id, report.id)).run();
     await t.json('DELETE', `/api/hosts/${b.id}`);
     const c = await t.json<H>('POST', '/api/hosts', { name: 'someone-else', address: 'other.lan' });
     expect(c.id).toBe(b.id);
     expect(JSON.parse(t.ctx.db.select().from(cs).all()[0]!.hostIds) as number[]).toEqual([a.id]);
-    if (report) expect(JSON.parse(t.ctx.db.select().from(rs).where(eq(rs.id, report.id)).get()!.hostIds ?? '[]') as number[]).not.toContain(c.id);
+    if (report) expect(JSON.parse(t.ctx.db.select().from(rs).where(eq(rs.id, report.id)).get()!.selection!)).toEqual({ rules: [rule(null, true), rule(a.id, false)] });
     expect(t.ctx.db.select().from(hosts).where(eq(hosts.id, a.id)).get()!.wakeVia).toBeNull();
   });
 });

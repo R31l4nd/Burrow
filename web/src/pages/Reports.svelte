@@ -23,7 +23,6 @@
   import ReportProgress from '../components/ReportProgress.svelte';
   import { attempt, toast, inBackground, undoCheck } from '../lib/ui.svelte.js';
   import { FormSave } from '../lib/formsave.svelte.js';
-  import { selectionFromLists } from '../lib/legacyselection.js';
 
   // Reports on the containers: when they are made (schedules), and the ones
   // made so far, newest first.
@@ -131,22 +130,8 @@
   let knownMissing = $state<string[]>([]);
   const dockerHosts = $derived(data.hosts.filter((h) => h.facts?.hasDocker));
 
-  /** An older schedule's hosts and containers, as rules: everything else skipped. */
-  // An older schedule's lists become rules; too many for that: they stay lists (AUDIT2 PAGE-23).
-  function selectionOf(s: ReportSchedule): { selection: LogSelection; lists: { hostIds: number[] | null; containers: string[] | null } } {
-    // A snapshot: the schedule is reactive state, which structuredClone cannot copy.
-    const sel = $state.snapshot(s.selection ?? DEFAULT_SELECTION) as LogSelection;
-    const lists = $state.snapshot({ hostIds: s.hostIds, containers: s.containers }) as { hostIds: number[] | null; containers: string[] | null };
-    const rules = selectionFromLists(sel, lists.hostIds, lists.containers);
-    return rules ? { selection: rules, lists: { hostIds: null, containers: null } } : { selection: sel, lists };
-  }
-
-  // An older schedule's lists, when they stay lists.
-  let lists: { hostIds: number[] | null; containers: string[] | null } = { hostIds: null, containers: null };
   function edit(s: ReportSchedule | null) {
     editing = s;
-    const from = s ? selectionOf(s) : null;
-    lists = from?.lists ?? { hostIds: null, containers: null };
     f = {
       name: s ? reportName(s.name) : t('reports.newName'),
       // As it is: opening one to change its name switched an unused one on (audit WP-05).
@@ -157,7 +142,8 @@
       cron: s?.cron ?? '0 8 * * 1',
       // Its own zone, UTC too; this browser's only for a new one (audit WP-05).
       timeZone: s ? s.timeZone : browserZone,
-      selection: from ? from.selection : structuredClone(DEFAULT_SELECTION),
+      // A snapshot: the schedule is reactive state, which structuredClone cannot copy.
+      selection: s ? ($state.snapshot(s.selection ?? DEFAULT_SELECTION) as LogSelection) : structuredClone(DEFAULT_SELECTION),
       allChannels: !s?.channelIds,
       channelIds: s?.channelIds ? [...s.channelIds] : [],
       onlyAttention: s?.onlyAttention ?? false,
@@ -197,9 +183,6 @@
       time: f.time,
       cron: f.kind === 'cron' ? f.cron : null,
       timeZone: f.timeZone,
-      // The rules say which containers now (an older schedule's lists become rules, unless there are too many).
-      hostIds: lists.hostIds,
-      containers: lists.containers,
       selection: f.selection,
       channelIds: f.allChannels ? null : f.channelIds,
       onlyAttention: f.onlyAttention,
@@ -215,7 +198,7 @@
 
   async function toggle(s: ReportSchedule, box: HTMLInputElement) {
     const on = box.checked;
-    if (await attempt(() => put(`/api/reports/schedules/${s.id}`, { ...s, enabled: on, containers: s.containers ?? [] }))) await load();
+    if (await attempt(() => put(`/api/reports/schedules/${s.id}`, { ...s, enabled: on }))) await load();
     else undoCheck(box, on);
   }
 

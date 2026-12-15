@@ -33,6 +33,23 @@ export interface TerminalSessionInfo {
   sharedWith: number[];
   /** Its output is being recorded (F3), kept 30 days. */
   recording: boolean;
+  /** A program in it called for the person (its bell, or a notification it sent) while no one looked (3.0). */
+  attention: SessionCall | null;
+  /** The owner's phone and browsers are told when it calls (on unless the owner turned it off). */
+  notify: boolean;
+}
+
+/** A call from a session: when, and what the program said (null: only its bell). */
+export interface SessionCall {
+  at: string;
+  text: string | null;
+}
+
+/** A session of one's own waiting for one (GET /api/terminal/calls). */
+export interface SessionCallInfo extends SessionCall {
+  id: string;
+  /** Its own name, else its host's. */
+  name: string;
 }
 
 /** A session someone shared with you, to watch (F3). */
@@ -46,6 +63,7 @@ export interface SharedSession {
 
 export const shareSessionInput = z.object({ userIds: z.array(z.number().int().positive()).max(50) });
 export const recordSessionInput = z.object({ on: z.boolean() });
+export const notifySessionInput = z.object({ on: z.boolean() });
 
 /** A recorded terminal session (asciicast v2), kept 30 days (F3). */
 export interface Recording {
@@ -119,7 +137,10 @@ export type ClientMessage =
   | { t: 'redraw' }
   // Type the host's stored password into the session (for sudo prompts).
   // The server does it; the password never reaches the browser.
-  | { t: 'password' };
+  | { t: 'password' }
+  // This viewer has the session on a screen someone can see (in sight, the page in front), or no longer:
+  // a call from it goes out only while no viewer has (3.0, sessions that call you).
+  | { t: 'seen'; on: boolean };
 
 // What the shell integration (or, without it, a best guess) says about the
 // shell in a session. Drives auto-complete in the client.
@@ -172,6 +193,7 @@ export const clientMessage: z.ZodType<ClientMessage> = z.discriminatedUnion('t',
   z.object({ t: z.literal('password') }),
   z.object({ t: z.literal('history'), mouse: z.boolean().optional() }),
   z.object({ t: z.literal('redraw') }),
+  z.object({ t: z.literal('seen'), on: z.boolean() }),
 ]);
 
 // ---- Snippets

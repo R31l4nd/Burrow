@@ -80,6 +80,14 @@ afterAll(async () => {
   stand?.close();
 });
 
+/** A selection of only these containers on one host (what an older schedule's lists said). */
+const only = (hostId: number, ...names: string[]) => ({
+  rules: [
+    { target: null, window: { kind: 'since_last', n: 500 }, levels: ['fatal', 'error', 'warn'], skip: true },
+    ...names.map((container) => ({ target: { hostId, project: null, container }, window: { kind: 'since_last', n: 500 }, levels: ['fatal', 'error', 'warn'], skip: false })),
+  ],
+});
+
 describe('channels', () => {
   const ids: Record<string, number> = {};
 
@@ -130,8 +138,7 @@ describe('reports', () => {
     await t.json('PUT', `/api/reports/schedules/${schedule.id}`, {
       ...schedule,
       enabled: true,
-      hostIds: [h.id],
-      containers: ['burrowtest-web', 'burrowtest-worker'],
+      selection: only(h.id, 'burrowtest-web', 'burrowtest-worker'),
       timeZone: 'Europe/Amsterdam',
     });
     // burrowtest-web logs an error every 1.5 s: wait for enough of them.
@@ -187,7 +194,7 @@ describe('reports', () => {
 
   it('a schedule of its own: one channel, no explanations, its own threshold, quiet when all is well', async () => {
     const hook = (await t.json<{ id: number; kind: string }[]>('GET', '/api/channels')).find((c) => c.kind === 'webhook')!;
-    const base = { name: 'Web only', enabled: false, kind: 'daily', day: 1, time: '07:00', cron: null, timeZone: 'Europe/Amsterdam', hostIds: [h.id], containers: ['burrowtest-web'], channelIds: [hook.id], ai: false };
+    const base = { name: 'Web only', enabled: false, kind: 'daily', day: 1, time: '07:00', cron: null, timeZone: 'Europe/Amsterdam', selection: only(h.id, 'burrowtest-web'), channelIds: [hook.id], ai: false };
     // Errors counted only from 100 000 on: all well, and asked to stay quiet then.
     const quiet = await t.json<ReportSchedule>('POST', '/api/reports/schedules', { ...base, onlyAttention: true, errorsAttention: 100_000 });
     expect(quiet).toMatchObject({ channelIds: [hook.id], onlyAttention: true, ai: false, errorsAttention: 100_000 });

@@ -60,6 +60,16 @@
     <string name="keepalive_channel">Direct connections</string>
     <string name="alerts_channel">Alerts and reports</string>
     <string name="alert_public">A new alert or report</string>
+    <string name="sessions_channel">Terminals waiting for you</string>
+    <string name="session_public">A terminal is waiting for you</string>
+    <string name="call_title">%1$s: waiting for you</string>
+    <string name="call_says">The program says: \"%1$s\"</string>
+    <string name="call_bell">The terminal rang its bell.</string>
+    <plurals name="alerts_new">
+        <item quantity="one">%d new alert</item>
+        <item quantity="other">%d new alerts</item>
+    </plurals>
+    <string name="alerts_new_body">Open Burrow to see them.</string>
     <string name="no_distributor">Install the ntfy app (or another UnifiedPush app) for notifications in Burrow.</string>
     <string name="keepalive_title">Burrow: connection kept open</string>
     <string name="keepalive_text">A direct session through WireGuard stays open in the background.</string>

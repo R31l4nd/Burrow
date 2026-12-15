@@ -93,3 +93,19 @@ describe('what runs on the server', () => {
     expect(activity).toMatchObject({ ops: [], check: null, report: null });
   });
 });
+
+describe('a report in the busy pill', () => {
+  it('one finished before this page first looked is not brought back by each load; one that finishes while it looks is (the 3.0 gate)', async () => {
+    let report: unknown = { startedAt: '2026-12-15T08:00:00.000Z', phase: 'done', reportId: 7 };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/api/reports/progress' ? json(report) : json({ ops: [], check: null }))));
+    startActivity();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(activity.report).toBeNull();
+    report = { startedAt: '2026-12-15T09:00:00.000Z', phase: 'reading', reportId: null };
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(activity.report).toMatchObject({ phase: 'reading' });
+    report = { startedAt: '2026-12-15T09:00:00.000Z', phase: 'done', reportId: 8 };
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(activity.report).toMatchObject({ phase: 'done', reportId: 8 });
+  });
+});

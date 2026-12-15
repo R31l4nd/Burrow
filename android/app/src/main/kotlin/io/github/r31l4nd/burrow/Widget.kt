@@ -84,6 +84,8 @@ fun widgetStale(n: WidgetNumbers, now: Long, lastAskFailed: Boolean): Boolean = 
 
 class BurrowWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        // Refreshed at its interval from here on (Checks.kt).
+        Checks.schedule(context)
         // What it knew at once; asked again on another thread (the network is not on the main thread).
         Widget.render(context, failed = false)
         val pending = goAsync()
@@ -96,6 +98,9 @@ class BurrowWidget : AppWidgetProvider() {
         }.start()
     }
 
+    // The last one taken off: no longer refreshed (unless the checks for notifications run).
+    override fun onDisabled(context: Context) = Checks.schedule(context)
+
     // Made taller or shorter: as many host lines as it now holds.
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) = Widget.render(context, failed = false)
 }
@@ -103,13 +108,16 @@ class BurrowWidget : AppWidgetProvider() {
 object Widget {
     private const val TUNNEL_USER = "widget"
 
-    /** Asks Burrow: at home straight, away through the tunnel for a moment when that is the choice, else the last numbers stay. */
-    fun refresh(context: Context) {
+    /**
+     * Asks Burrow: at home straight, away through the tunnel for a moment when that is the choice (the
+     * widget's, or the checks for notifications: Checks.kt), else the last numbers stay.
+     */
+    fun refresh(context: Context, tunnelAway: Boolean = Prefs(context).widgetAway == "tunnel") {
         val prefs = Prefs(context)
         val origin = prefs.origin ?: return render(context, failed = false)
         val cookie = runCatching { CookieManager.getInstance().getCookie(origin) }.getOrNull()
         val ok = if (WireGuard.reachable(origin)) ask(context, origin, cookie, null)
-        else if (prefs.widgetAway == "tunnel") throughTunnel(context, origin, cookie)
+        else if (tunnelAway) throughTunnel(context, origin, cookie)
         else null
         render(context, failed = ok == false)
     }
@@ -154,9 +162,12 @@ object Widget {
             try {
                 when (c.responseCode) {
                     200 -> {
-                        val n = WidgetNumbers.fromBurrow(JSONObject(c.inputStream.bufferedReader().readText())) ?: error("not Burrow's numbers")
+                        val o = JSONObject(c.inputStream.bufferedReader().readText())
+                        val n = WidgetNumbers.fromBurrow(o) ?: error("not Burrow's numbers")
                         prefs.widgetLast = n.json()
                         prefs.widgetSignIn = false
+                        // The sessions waiting and new alerts, when the checks stand in for push (3.0).
+                        Checks.answered(context, o)
                         true
                     }
                     401 -> {

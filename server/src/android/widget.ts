@@ -1,7 +1,7 @@
 import { count, eq, gt } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { sameWidget, type WidgetHost, type WidgetSummary } from '@burrow/shared';
+import { sameWidget, type SessionCallInfo, type WidgetHost, type WidgetSummary } from '@burrow/shared';
 import { readUpTo } from '../alerts/routes.js';
 import type { Ctx } from '../context.js';
 import { alerts, devices, hosts, pushSubscriptions, users } from '../db/schema.js';
@@ -21,6 +21,17 @@ import { sendWidgetData, setWidgetPush } from '../notify/push.js';
 /** The most hosts on the widget's lines: a home screen shows a dozen at most, and a push carries 4 kB. */
 const WIDGET_HOSTS = 20;
 const RANK: Record<WidgetHost['state'], number> = { down: 0, unknown: 1, up: 2 };
+/** The sessions waiting told to the app that checks (3.0): the newest few, a line each. */
+const WIDGET_CALLS = 5;
+const CALL_TEXT = 100;
+
+/** One's sessions waiting, for the app's check: newest first, short. */
+export function widgetCalls(calls: SessionCallInfo[]): SessionCallInfo[] {
+  return [...calls]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, WIDGET_CALLS)
+    .map((c) => ({ ...c, name: [...c.name].slice(0, 40).join(''), text: c.text === null ? null : [...c.text].slice(0, CALL_TEXT).join('') }));
+}
 
 export function widgetSummary(ctx: Ctx, status: StatusMonitor, packages: PackageChecks, userId: number): WidgetSummary {
   const all = ctx.db.select({ id: hosts.id, name: hosts.name }).from(hosts).all();
@@ -88,8 +99,10 @@ export const widgetMessage = (origin: string, deviceId: number, ts: number) => [
 
 const WIDGET_SKEW_MS = 5 * 60_000;
 
-export function registerWidgetRoutes(app: FastifyInstance, c: Ctx, status: StatusMonitor, packages: PackageChecks, pusher: WidgetPusher): void {
-  app.get('/api/widget', { config: { auth: 'user' } }, async (req): Promise<WidgetSummary> => widgetSummary(c, status, packages, requireAuth(req).user.id));
+export function registerWidgetRoutes(app: FastifyInstance, c: Ctx, status: StatusMonitor, packages: PackageChecks, pusher: WidgetPusher, calls: (userId: number) => SessionCallInfo[]): void {
+  // Asked (not pushed): with the sessions waiting, for the app that checks now and then (3.0).
+  const asked = (userId: number): WidgetSummary => ({ ...widgetSummary(c, status, packages, userId), calls: widgetCalls(calls(userId)) });
+  app.get('/api/widget', { config: { auth: 'user' } }, async (req): Promise<WidgetSummary> => asked(requireAuth(req).user.id));
 
   // The phone's widget from the background, its sign-in expired (seven days unused): signed with the
   // widget's own key, "<deviceId>.<ms>.<signature>". The counts and nothing else; each moment once.
@@ -105,7 +118,7 @@ export function registerWidgetRoutes(app: FastifyInstance, c: Ctx, status: Statu
     lastTs.set(deviceId, ts);
     const user = c.db.select({ id: users.id }).from(users).where(eq(users.id, device.userId)).get();
     if (!user) throw new HttpError(401, 'unauthenticated');
-    return widgetSummary(c, status, packages, user.id);
+    return asked(user.id);
   });
 
   // This phone's widget key, from the phone itself (signed in with its device key).

@@ -139,6 +139,20 @@ shared or recorded (it is echoed away from a hidden prompt). A person
 removed or no longer an admin has their sessions closed, tmux on the
 host too; a removed person's id leaves every share list.
 
+A session calls its owner (3.0, `terminal/calls.ts`) when a program in it
+rings the bell or sends a notification (OSC 9, OSC 777 notify, OSC 99),
+read from the server's own copy of the screen, so a sequence split over two
+reads is one and a BEL ending an escape sequence is no bell. Each viewer
+says whether someone sees the session there (`{t:'seen'}`: on screen, the
+page visible, the app not paused); a call while no viewer does marks it
+waiting (`attention`, in memory, until someone looks or types) and pushes
+to the owner's own devices (topic `sessions`, never a channel) at most once
+a minute, unless the owner turned that off for the session (`notify`).
+Sessions in Burrow's tmux with `notify` on are attached again each minute
+when they are not (after a restart of Burrow or a lost connection; a host
+that cannot be reached waits 5 minutes up to 6 hours), so they call with no
+one having opened them.
+
 ## Auto-complete
 
 Completion runs in the browser (`web/src/lib/complete`). The input line is

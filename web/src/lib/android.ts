@@ -40,6 +40,16 @@ export interface AndroidInfo {
 
 /** How the widget gets its numbers away from home: the tunnel up for a moment, the last ones, or by push. */
 export type WidgetAway = 'tunnel' | 'last' | 'push';
+/**
+ * The widget's settings in the app; from 3.0.0 also how often the app asks Burrow, for the widget and
+ * for notifications without push (`every`, minutes), and whether it notifies then (`notify`).
+ */
+export interface WidgetState {
+  away: WidgetAway;
+  placed: boolean;
+  every?: number;
+  notify?: boolean;
+}
 
 /** A folder of the phone the person granted (Android's folder picker); lost: Android no longer lets the app in. */
 export interface PhoneRoot {
@@ -172,8 +182,14 @@ class Bridge extends PortBridge {
   /** On, through the phone's UnifiedPush distributor; the address follows as "pushEndpoint". */
   pushRegister = (vapid: string) => this.call('pushRegister', { vapid });
   pushUnregister = () => this.call('pushUnregister');
+  /** How many UnifiedPush apps (ntfy, ...) are on the phone to carry Burrow's push (apps from 3.0.0). */
+  pushCarriers = () => this.call<{ count: number }>('pushCarriers');
   /** The home screen widget: how it gets its numbers away from home, and whether one is placed (apps from 2.11.0). */
-  widgetState = () => this.call<{ away: WidgetAway; placed: boolean }>('widgetState');
+  widgetState = () => this.call<WidgetState>('widgetState');
+  /** How often the app asks Burrow (the widget, notifications without push), in minutes (apps from 3.0.0). */
+  setCheckEvery = (minutes: number) => this.call('setCheckEvery', { minutes });
+  /** What Burrow says when asked becomes notifications too, while push is off on this phone (apps from 3.0.0). */
+  setCheckNotify = (on: boolean) => this.call('setCheckNotify', { on });
   setWidgetAway = (away: WidgetAway) => this.call('setWidgetAway', { away });
   /** The widget's own key (apps from 2.12.0): reads the widget's counts once the app's sign-in ran out. */
   widgetKey = () => this.call<{ publicKey: string }>('widgetKey');

@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { Client, ClientChannel, SFTPWrapper } from 'ssh2';
-import { AI_TURNS_KEPT, AltScreenFilter, effectiveConnection, isTermReply, type AiTurn, type PathEntry, type ServerMessage, type SharedSession, type TerminalMode, type TerminalSessionInfo } from '@burrow/shared';
+import { AI_TURNS_KEPT, AltScreenFilter, effectiveConnection, isTermReply, type AiTurn, type PathEntry, type ServerMessage, type SessionCallInfo, type SharedSession, type TerminalMode, type TerminalSessionInfo } from '@burrow/shared';
 import { recordCommand } from '../history/service.js';
 import { audit, type Actor } from '../audit.js';
 import { hostDefaults } from '../hosts/defaults.js';
 import type { Ctx } from '../context.js';
+import type { Notifier } from '../notify/channels.js';
 import { terminalSessions, users } from '../db/schema.js';
 import { getHost, groupMap, hostPassword, resolveTarget, touchHost } from '../hosts/service.js';
 import { HttpError } from '../http.js';
@@ -15,6 +16,7 @@ import { deviceLabel, LiveSession, mouseEncoding, screenModes, type Row, type Vi
 import { Recorder } from './recorder.js';
 import { closeOrphanRecordings } from './recordings.js';
 import { DETACHED, GONE, TMUX, tmuxAttachScript, tmuxCreateScript } from './tmux.js';
+import { CALL_TOLD_MS, callNotice, KeptCalls } from './calls.js';
 import { typeWhenReady } from './ready.js';
 
 // The server owns every terminal: the SSH connection, the PTY and a headless
@@ -26,6 +28,8 @@ import { typeWhenReady } from './ready.js';
 // own (`tmux -L burrow`), so the session also survives a restart of Burrow and
 // never touches the user's own tmux sessions or ~/.tmux.conf. Memory mode is
 // the fallback without tmux: the shell lives only as long as this process.
+
+// A session's owner is told of its calls at most this often (3.0).
 
 // Lines of scrollback sent to a viewer that attaches.
 const SNAPSHOT_SCROLLBACK = 2000;
@@ -104,6 +108,10 @@ export interface ManagerOptions {
 
 export class TerminalManager {
   readonly #live = new Map<string, LiveSession>();
+  /** Calls of tmux sessions whose connection was lost, until they are attached again or end (A3). */
+  readonly #leftCalls = new KeptCalls();
+  /** Tells a session's owner of its calls (set once the notifier is made, app.ts). */
+  notifier: Pick<Notifier, 'pushTo'> | null = null;
   // Attach in progress per session, so two viewers never reconnect twice.
   readonly #connecting = new Map<string, Promise<LiveSession>>();
   // The AI dialog's questions and suggestions per session (report 411dbe): in memory only,
@@ -111,6 +119,9 @@ export class TerminalManager {
   readonly #ai = new Map<string, AiTurn[]>();
   #idleTimer: NodeJS.Timeout | null = null;
   #sweeping = false;
+  /** Per host: when its sessions that call are tried again (keepCalling), and the wait before that. */
+  readonly #callRetry = new Map<number, { at: number; wait: number }>();
+  #keeping = false;
   /** Per host: when its idle sessions are tried again, and the wait before that. */
   readonly #idleRetry = new Map<number, { at: number; wait: number }>();
   /** A database write failed (the data disk full, OPS-W-02): for the disk watch to be told. */
@@ -137,7 +148,11 @@ export class TerminalManager {
     });
     this.#safely('the recordings of the last run', () => closeOrphanRecordings(this.ctx));
     // Always swept: the limit can be set while Burrow runs (Settings -> System); 0 closes nothing.
-    this.#idleTimer = setInterval(() => void this.closeIdle().catch(() => {}), 60_000);
+    // And the sessions that call their owner kept attached (3.0).
+    this.#idleTimer = setInterval(() => {
+      void this.closeIdle().catch(() => {});
+      void this.keepCalling().catch(() => {});
+    }, 60_000);
     this.#idleTimer.unref();
   }
 
@@ -245,6 +260,8 @@ export class TerminalManager {
       viewers: live?.viewerList() ?? [],
       sharedWith: sharedOf(r),
       recording: r.recording,
+      attention: this.#attention(r.id) ? { at: new Date(this.#attention(r.id)!.at).toISOString(), text: this.#attention(r.id)!.text } : null,
+      notify: r.notify,
     };
   }
 
@@ -322,6 +339,7 @@ export class TerminalManager {
         lastActivityAt: now,
         sharedWith: '[]',
         recording: false,
+        notify: true,
       };
       const live = new LiveSession(row, host.name, cols, rows, eff.encoding);
       live.client = client;
@@ -350,6 +368,9 @@ export class TerminalManager {
     live.channel = channel;
     this.#live.set(live.row.id, live);
     live.onShellChange = () => live.broadcast({ t: 'shell', shell: live.shell });
+    live.onCall = (text) => this.#called(live, text);
+    // What called before its connection was lost still waits, and the minute between pushes holds (audit 2026-12-15 A3).
+    this.#leftCalls.carry(live.row.id, live);
     live.onCommand = (cmd) => {
       try {
         recordCommand(this.ctx, live.row.hostId, cmd, this.ctx.now(), live.lastCommand);
@@ -408,6 +429,7 @@ export class TerminalManager {
   #channelClosed(live: LiveSession, code: number | null): void {
     if (this.#live.get(live.row.id) !== live) return;
     this.#live.delete(live.row.id);
+    this.#leftCalls.keep(live.row.id, live);
     live.recorderStarting?.stop();
     live.recorderStarting = null;
     live.recorder?.stop();
@@ -421,6 +443,7 @@ export class TerminalManager {
     if (ended) {
       if (row) this.#safely('an ended session', () => this.ctx.db.delete(terminalSessions).where(eq(terminalSessions.id, live.row.id)).run());
       this.#ai.delete(live.row.id);
+      this.#leftCalls.drop(live.row.id);
       live.broadcast({ t: 'exit', reason: 'ended' });
       this.#safely('an ended session', () => audit(this.ctx, { userId: live.row.userId, username: null, ip: null }, 'terminal.ended', live.hostName, { session: live.row.id, code }));
     } else {
@@ -638,6 +661,70 @@ export class TerminalManager {
     live.send(v, { t: 'history', data });
   }
 
+  /**
+   * A program in the session called for the person (3.0, "sessions that call you"): seen where
+   * someone has it on a screen; else it waits for them ("waiting for you" in its list and tab) and
+   * its owner's devices are told, at most once a minute, unless they turned that off for it.
+   */
+  #called(live: LiveSession, text: string | null): void {
+    if (live.seen) return;
+    const now = this.ctx.now();
+    live.attention = { at: now, text };
+    if (!live.row.notify || !this.notifier || now - live.toldAt < CALL_TOLD_MS) return;
+    live.toldAt = now;
+    void this.notifier
+      .pushTo(live.row.userId, callNotice(live.row.title || live.hostName, live.row.id, text))
+      .catch((err: unknown) => this.ctx.log.warn({ session: live.row.id }, `terminal: telling of a call failed: ${(err as Error).message}`));
+  }
+
+  /** What waits for the person in a session, live or with its connection lost (A3). */
+  #attention(id: string): { at: number; text: string | null } | null {
+    const live = this.#live.get(id);
+    return live ? live.attention : this.#leftCalls.attention(id);
+  }
+
+  /** A viewer has the session on a screen someone can see, or no longer: seen, what called is answered. */
+  seen(id: string, viewerId: string, on: boolean): void {
+    const live = this.#live.get(id);
+    const v = live?.viewers.get(viewerId);
+    if (!live || !v || v.watching) return;
+    v.seen = on;
+    if (on) live.attention = null;
+  }
+
+  /** One person's sessions waiting for them (3.0): for the badges, asked every few seconds. */
+  calls(userId: number): SessionCallInfo[] {
+    const out: SessionCallInfo[] = [];
+    for (const live of this.#live.values()) {
+      if (live.row.userId === userId && live.attention) out.push({ id: live.row.id, name: live.row.title || live.hostName, at: new Date(live.attention.at).toISOString(), text: live.attention.text });
+    }
+    for (const [id, attention] of this.#leftCalls.waiting()) {
+      if (this.#live.has(id)) continue;
+      const r = this.#row(id);
+      if (r?.userId !== userId) continue;
+      let name = r.title;
+      if (!name) {
+        try {
+          name = getHost(this.ctx, r.hostId).name;
+        } catch {
+          continue;
+        }
+      }
+      out.push({ id, name, at: new Date(attention.at).toISOString(), text: attention.text });
+    }
+    return out;
+  }
+
+  /** Its owner told when it calls, or not (3.0). */
+  setNotify(id: string, on: boolean): TerminalSessionInfo {
+    const row = this.#row(id);
+    if (!row) throw new HttpError(404, 'not_found');
+    this.ctx.db.update(terminalSessions).set({ notify: on }).where(eq(terminalSessions.id, id)).run();
+    const live = this.#live.get(id);
+    if (live) live.row.notify = on;
+    return this.get(id);
+  }
+
   input(id: string, viewerId: string, data: string): void {
     const live = this.#live.get(id);
     const v = live?.viewers.get(viewerId);
@@ -647,6 +734,8 @@ export class TerminalManager {
     // moving: not typing. Only the active device's go to the program; vim got the others as keys,
     // and a laptop tab losing focus took the session's size (review 2026-10-24).
     if (live.ownerId !== viewerId && isTermReply(data)) return;
+    // Typed in: answered. A terminal's own answer to a program (a tab kept out of sight) is not typing.
+    if (!isTermReply(data)) live.attention = null;
     // Typing makes this device the active one: the session takes its size.
     if (live.ownerId !== viewerId) this.#takeOwnership(live, v);
     this.#touch(live);
@@ -870,6 +959,7 @@ export class TerminalManager {
     }
     this.ctx.db.delete(terminalSessions).where(eq(terminalSessions.id, id)).run();
     this.#ai.delete(id);
+    this.#leftCalls.drop(id);
     if (live) {
       live.closing = true;
       this.#live.delete(id);
@@ -1019,6 +1109,35 @@ export class TerminalManager {
         v.socket.close(4401, 'signed out');
         this.detach(live.row.id, v.id);
       }
+    }
+  }
+
+  /**
+   * Sessions in Burrow's tmux that call their owner (3.0) kept attached with no one looking: after a
+   * restart of Burrow or a lost connection they were attached again only when someone opened them,
+   * and called no one meanwhile. Each minute; a host that cannot be reached is tried again later, from
+   * 5 minutes up to 6 hours, as for idle sessions. A session gone on the host ends here too.
+   */
+  async keepCalling(): Promise<void> {
+    if (this.#keeping) return;
+    this.#keeping = true;
+    try {
+      const now = this.ctx.now();
+      for (const r of this.ctx.db.select().from(terminalSessions).all()) {
+        if (r.mode !== 'tmux' || !r.notify || this.#live.has(r.id)) continue;
+        const held = this.#callRetry.get(r.hostId);
+        if (held && now < held.at) continue;
+        try {
+          await this.#reattach(r);
+          this.#callRetry.delete(r.hostId);
+        } catch (err) {
+          if (err instanceof HttpError && err.status === 410) continue;
+          const wait = held ? Math.min(held.wait * 2, IDLE_RETRY_MAX_MS) : IDLE_RETRY_MS;
+          this.#callRetry.set(r.hostId, { at: now + wait, wait });
+        }
+      }
+    } finally {
+      this.#keeping = false;
     }
   }
 

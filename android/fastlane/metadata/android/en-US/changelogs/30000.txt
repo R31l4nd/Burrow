@@ -1,0 +1,2 @@
+Sessions that call you: a terminal that rings or notifies (Claude Code waiting for an answer) while you look elsewhere shows "Waiting for you" and tells your phone. Its own notification channel; a tap opens the session.
+Without ntfy the app now asks Burrow now and then (every 15 min by default) for those and for new alerts; the widget refreshes from the same answer. The app says when no app to carry push is installed.

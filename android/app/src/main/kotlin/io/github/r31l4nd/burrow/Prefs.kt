@@ -57,6 +57,21 @@ class Prefs(context: Context) {
         get() = sp.getString("widgetAway", "tunnel") ?: "tunnel"
         set(v) = sp.edit().putString("widgetAway", v).apply()
 
+    /** How often Burrow is asked, for the widget and the notifications without push, in minutes (3.0, Checks.kt; 15 at the least). */
+    var checkEvery: Int
+        get() = sp.getInt("checkEvery", 15)
+        set(v) = sp.edit().putInt("checkEvery", v).apply()
+
+    /** What Burrow says when asked becomes notifications too, while its push is off on this phone (3.0). */
+    var checkNotify: Boolean
+        get() = sp.getBoolean("checkNotify", true)
+        set(v) = sp.edit().putBoolean("checkNotify", v).apply()
+
+    /** What the checks told already: the sessions waiting ("id at") and the unread alerts. */
+    var checkTold: String?
+        get() = sp.getString("checkTold", null)
+        set(v) = sp.edit().putString("checkTold", v).apply()
+
     /** The widget's last numbers (WidgetNumbers JSON), and whether Burrow wanted a sign-in when last asked. */
     var widgetLast: String?
         get() = sp.getString("widgetLast", null)

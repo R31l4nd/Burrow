@@ -25,6 +25,8 @@ class BurrowPushService : PushService() {
         // Burrow only sends encrypted: without keys there is nothing to use.
         val keys = endpoint.pubKeySet ?: return
         Prefs(this).pushEndpoint = Push.endpoint(endpoint.url, keys.pubKey, keys.auth)
+        // Push on: no checks for notifications any more (Checks.kt).
+        Checks.schedule(this)
         (application as BurrowApp).pushChanged?.invoke()
     }
 
@@ -42,12 +44,16 @@ class BurrowPushService : PushService() {
 
     override fun onUnregistered(instance: String) {
         Prefs(this).pushEndpoint = null
+        Checks.schedule(this)
         (application as BurrowApp).pushChanged?.invoke()
     }
 }
 
 object Push {
     private const val CHANNEL = "alerts"
+
+    /** A terminal session calling its owner (3.0): a channel of its own, to set apart from alerts in Android's settings. */
+    private const val SESSIONS = "sessions"
 
     /** Where Burrow's push reaches this phone, for the page to tell Burrow: the address and this phone's keys. */
     fun endpoint(url: String, p256dh: String, auth: String): String = JSONObject(mapOf("url" to url, "p256dh" to p256dh, "auth" to auth)).toString()
@@ -61,7 +67,7 @@ object Push {
      * else its start), a tag (the same subject again replaces the earlier
      * one), title and text, and whether it is urgent (priority 4 and 5).
      */
-    class Notice(val page: String, val tag: String, val title: String, val body: String, val high: Boolean)
+    class Notice(val page: String, val tag: String, val title: String, val body: String, val high: Boolean, val channel: String)
 
     fun notice(m: JSONObject): Notice = Notice(
         page = DeepLinks.pageForPath(m.optString("page", "/")) ?: "#/",
@@ -69,17 +75,19 @@ object Push {
         title = m.optString("title", "Burrow"),
         body = m.optString("body"),
         high = m.optInt("priority", 3) >= 4,
+        channel = if (m.optString("topic") == "sessions") SESSIONS else CHANNEL,
     )
 
     /** A notification as Burrow's own: its title and text; a tap opens the page it is about. */
     fun show(context: Context, m: JSONObject) {
         val nm = context.getSystemService(NotificationManager::class.java)
+        val notice = notice(m)
+        val sessions = notice.channel == SESSIONS
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.alerts_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+            NotificationChannel(notice.channel, context.getString(if (sessions) R.string.sessions_channel else R.string.alerts_channel), NotificationManager.IMPORTANCE_HIGH).apply {
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             },
         )
-        val notice = notice(m)
         val open = Intent(Intent.ACTION_VIEW, Uri.parse("burrow://open?to=" + Uri.encode(notice.page.removePrefix("#"))))
             .setClass(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -87,12 +95,12 @@ object Push {
         val tap = PendingIntent.getActivity(context, tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // On the lock screen only that something came: host and container names and log lines
         // stay behind the phone's lock, whatever the phone shows by default (A3-AND-10).
-        val public = NotificationCompat.Builder(context, CHANNEL)
+        val public = NotificationCompat.Builder(context, notice.channel)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(context.getString(R.string.app_name))
-            .setContentText(context.getString(R.string.alert_public))
+            .setContentText(context.getString(if (sessions) R.string.session_public else R.string.alert_public))
             .build()
-        val n = NotificationCompat.Builder(context, CHANNEL)
+        val n = NotificationCompat.Builder(context, notice.channel)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setSmallIcon(R.drawable.ic_notify)
