@@ -1,7 +1,8 @@
 <script lang="ts">
   import { ask, askText } from '../lib/confirm.svelte.js';
   import { compareVersions, PROJECT_URL, projectPublished, type AuthState, type DeviceHostResult, type DeviceInfo } from '@burrow/shared';
-  import { android, refreshAndroidInfo, type AllFilesStatus, type AndroidInfo, type WidgetAway, type WidgetState } from '../lib/android.js';
+  import { android, refreshAndroidInfo, type AllFilesStatus, type AndroidInfo, type CheckHome, type WidgetAway, type WidgetState } from '../lib/android.js';
+  import { keepUp } from '../lib/keepup.js';
   import { switchAllFiles } from '../lib/allfiles.js';
   import { installAppUpdate } from '../lib/appupdate.svelte.js';
   import { nativeDownloads, percentOf } from '../lib/downloads.svelte.js';
@@ -59,11 +60,14 @@
       toast(errorMessage(err), 'error');
     }
   }
+  /** What the settings come to: at home, away, and for the notifications (lib/keepup.ts). */
+  const keepUpLines = (w: WidgetState) => keepUp(w).map(([key, n]) => t(key, n === undefined ? {} : { every: n >= 60 ? t('android.hours', { n: n / 60 }) : t('android.minutes', { n }) }));
   // How often the app asks Burrow (3.0): one interval for the widget and the notifications without push.
-  async function setCheck(change: { every?: number; notify?: boolean }) {
+  async function setCheck(change: { every?: number; notify?: boolean; home?: CheckHome }) {
     if (!android || !widget) return;
     const was = widget;
     try {
+      if (change.home !== undefined) await android.setCheckHome(change.home);
       if (change.every !== undefined) await android.setCheckEvery(change.every);
       if (change.notify !== undefined) await android.setCheckNotify(change.notify);
       widget = { ...widget, ...change };
@@ -333,47 +337,6 @@
         <button class="btn small" onclick={() => android?.phoneAllFilesSettings()} data-testid="all-files-settings">{t('android.allFilesRevoke')}</button>
       {/if}
     {/if}
-    {#if widget}
-      <div class="field-wrap">
-        <label class="field">
-          <span>{t('android.widgetAway')}</span>
-          <select
-            value={widget.away}
-            onchange={async (e) => {
-              // Refused (no notifications): the box shows what holds again, the same value is no change to draw.
-              const box = e.currentTarget;
-              await setWidgetAway(box.value as WidgetAway);
-              box.value = widget?.away ?? box.value;
-            }}
-            data-testid="widget-away"
-          >
-            <option value="tunnel">{t('android.widgetTunnel')}</option>
-            <option value="last">{t('android.widgetLast')}</option>
-            <option value="push">{t('android.widgetPush')}</option>
-          </select>
-        </label>
-        <span class="field-help"><HelpTip text={t('help.androidWidget')} /></span>
-      </div>
-      {#if !widget.placed}<p class="dim small" data-testid="widget-none">{t('android.widgetNone')}</p>{/if}
-      {#if widget.every !== undefined}
-        <div class="field-wrap">
-          <label class="field">
-            <span>{t('android.checkEvery')}</span>
-            <select value={String(widget.every)} onchange={(e) => setCheck({ every: Number(e.currentTarget.value) })} data-testid="check-every">
-              <option value="15">{t('android.minutes', { n: 15 })}</option>
-              <option value="30">{t('android.minutes', { n: 30 })}</option>
-              <option value="60">{t('android.hours', { n: 1 })}</option>
-              <option value="180">{t('android.hours', { n: 3 })}</option>
-            </select>
-          </label>
-          <span class="field-help"><HelpTip text={t('help.androidCheck')} /></span>
-        </div>
-        <label class="check">
-          <input type="checkbox" checked={widget.notify} onchange={(e) => setCheck({ notify: e.currentTarget.checked })} data-testid="check-notify" />
-          {t('android.checkNotify')}
-        </label>
-      {/if}
-    {/if}
     {#if !info.screenshotsFixed}
       <div class="row">
         <label class="check">
@@ -395,6 +358,67 @@
       </div>
     {/if}
   </div>
+  {#if widget}
+    <!-- How the widget and the notifications without ntfy keep up with Burrow: at home, away, how often (3.1). -->
+    <h3>{t('android.keepUp')} <HelpTip text={t('help.androidKeepUp')} /></h3>
+    <div class="card stack" data-testid="keep-up">
+      {#if widget.home !== undefined}
+        <div class="field-wrap">
+          <label class="field">
+            <span>{t('android.checkHome')}</span>
+            <select value={widget.home} onchange={(e) => setCheck({ home: e.currentTarget.value as CheckHome })} data-testid="check-home">
+              <option value="ask">{t('android.homeAsk')}</option>
+              <option value="live">{t('android.homeLive')}</option>
+            </select>
+          </label>
+          <span class="field-help"><HelpTip text={t('help.androidHome')} /></span>
+        </div>
+      {/if}
+      <div class="field-wrap">
+        <label class="field">
+          <span>{t('android.widgetAway')}</span>
+          <select
+            value={widget.away}
+            onchange={async (e) => {
+              // Refused (no notifications): the box shows what holds again, the same value is no change to draw.
+              const box = e.currentTarget;
+              await setWidgetAway(box.value as WidgetAway);
+              box.value = widget?.away ?? box.value;
+            }}
+            data-testid="widget-away"
+          >
+            <option value="tunnel">{t('android.widgetTunnel')}</option>
+            <option value="last">{t('android.widgetLast')}</option>
+            <option value="push">{t('android.widgetPush')}</option>
+          </select>
+        </label>
+        <span class="field-help"><HelpTip text={t('help.androidWidget')} /></span>
+      </div>
+      {#if widget.every !== undefined}
+        <div class="field-wrap">
+          <label class="field">
+            <span>{t('android.checkEvery')}</span>
+            <select value={String(widget.every)} onchange={(e) => setCheck({ every: Number(e.currentTarget.value) })} data-testid="check-every">
+              <option value="15">{t('android.minutes', { n: 15 })}</option>
+              <option value="30">{t('android.minutes', { n: 30 })}</option>
+              <option value="60">{t('android.hours', { n: 1 })}</option>
+              <option value="180">{t('android.hours', { n: 3 })}</option>
+            </select>
+          </label>
+          <span class="field-help"><HelpTip text={t('help.androidCheck')} /></span>
+        </div>
+        <label class="check">
+          <input type="checkbox" checked={widget.notify && !widget.push} disabled={widget.push} onchange={(e) => setCheck({ notify: e.currentTarget.checked })} data-testid="check-notify" />
+          {t('android.checkNotify')}
+        </label>
+      {/if}
+      <!-- What these settings come to, in words: for the widget and for the notifications. -->
+      <ul class="keep-up small" data-testid="check-summary">
+        {#each keepUpLines(widget) as line (line)}<li>{line}</li>{/each}
+      </ul>
+      {#if !widget.placed}<p class="dim small" data-testid="widget-none">{t('android.widgetNone')}</p>{/if}
+    </div>
+  {/if}
   <WireGuardSettings />
 {:else if loaded}
   <h3>{t('android.download')} <HelpTip text={t('help.androidApk')} /></h3>
@@ -493,5 +517,12 @@
   }
   .open-direct {
     margin-top: 12px;
+  }
+  /* What the settings come to: a short list, the same size as the help under fields. */
+  .keep-up {
+    margin: 0;
+    padding-left: 1.2em;
+    display: grid;
+    gap: 4px;
   }
 </style>

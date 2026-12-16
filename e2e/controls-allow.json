@@ -34,5 +34,6 @@
   "hosts:button:Add host": "the empty host list's Add host (UIB-10): the same form as the top bar's Add host, pressed in hosts.spec.ts; the list is empty only in the tour's stand-in",
   "logs:a:Hosts": "the empty log page's way to Hosts (UIB-10): the same address as the navigation's Hosts, pressed everywhere",
   "edit:button:Use a recovery code": "the sign-in shown over a page with unsaved work is the Login page itself (the same component): press-all.spec.ts presses its Use a recovery code on the sign-in page",
-  "edit:button:Use password instead": "the sign-in shown over a page with unsaved work is the Login page itself (the same component): press-all.spec.ts and workspace-users.spec.ts press its Use password instead"
+  "edit:button:Use password instead": "the sign-in shown over a page with unsaved work is the Login page itself (the same component): press-all.spec.ts and workspace-users.spec.ts press its Use password instead",
+  "files:button:Deploy: burrowtest-e#e": "the docker lane's stack deploy, finished, seen by chance in the busy list on the files lane's screen beside it (the lanes run side by side); a stack deploy is opened from its own page in workspace-stacks"
 }

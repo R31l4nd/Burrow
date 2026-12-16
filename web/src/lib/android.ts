@@ -49,7 +49,14 @@ export interface WidgetState {
   placed: boolean;
   every?: number;
   notify?: boolean;
+  /** At home: the checks at their interval, or one connection held open (apps from 3.1.0). */
+  home?: CheckHome;
+  /** Push through ntfy is on on this phone (apps from 3.1.0): the notifications come that way. */
+  push?: boolean;
+  /** The app's WireGuard tunnel is set up (apps from 3.1.0). */
+  tunnel?: boolean;
 }
+export type CheckHome = 'ask' | 'live';
 
 /** A folder of the phone the person granted (Android's folder picker); lost: Android no longer lets the app in. */
 export interface PhoneRoot {
@@ -190,6 +197,8 @@ class Bridge extends PortBridge {
   setCheckEvery = (minutes: number) => this.call('setCheckEvery', { minutes });
   /** What Burrow says when asked becomes notifications too, while push is off on this phone (apps from 3.0.0). */
   setCheckNotify = (on: boolean) => this.call('setCheckNotify', { on });
+  /** At home: asked at the interval, or staying connected (apps from 3.1.0). */
+  setCheckHome = (home: CheckHome) => this.call('setCheckHome', { home });
   setWidgetAway = (away: WidgetAway) => this.call('setWidgetAway', { away });
   /** The widget's own key (apps from 2.12.0): reads the widget's counts once the app's sign-in ran out. */
   widgetKey = () => this.call<{ publicKey: string }>('widgetKey');

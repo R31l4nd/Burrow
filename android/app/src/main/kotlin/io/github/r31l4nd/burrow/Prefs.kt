@@ -58,6 +58,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("widgetAway", v).apply()
 
     /** How often Burrow is asked, for the widget and the notifications without push, in minutes (3.0, Checks.kt; 15 at the least). */
+    /** At home: "ask" (the checks, at their interval) or "live" (one connection held open, Live.kt; 3.1). */
+    var checkHome: String
+        get() = sp.getString("checkHome", "ask") ?: "ask"
+        set(v) = sp.edit().putString("checkHome", v).apply()
+
     var checkEvery: Int
         get() = sp.getInt("checkEvery", 15)
         set(v) = sp.edit().putInt("checkEvery", v).apply()

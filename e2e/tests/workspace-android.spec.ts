@@ -597,9 +597,9 @@ test('the home screen widget in the app: how it gets its numbers away from home;
   // The app: a widget not placed yet, notifications off at first.
   await page.addInitScript(
     ([url, p256dh, auth]) => {
-      type S = { away: string; push: { url: string; p256dh: string; auth: string } | null; calls: string[]; every: number; notify: boolean };
+      type S = { away: string; push: { url: string; p256dh: string; auth: string } | null; calls: string[]; every: number; notify: boolean; home: string };
       const w = window as unknown as { BurrowAndroid: unknown; __widget: S };
-      const state = (JSON.parse(sessionStorage.getItem('__widget') ?? 'null') as S | null) ?? { away: 'tunnel', push: null, calls: [], every: 15, notify: true };
+      const state = (JSON.parse(sessionStorage.getItem('__widget') ?? 'null') as S | null) ?? { away: 'tunnel', push: null, calls: [], every: 15, notify: true, home: 'ask' };
       w.__widget = state;
       const port = {
         onmessage: null as ((e: { data: string }) => void) | null,
@@ -607,9 +607,10 @@ test('the home screen widget in the app: how it gets its numbers away from home;
           const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: Record<string, unknown> };
           let result: unknown = null;
           if (method === 'info') result = { version: '2.11.0', versionCode: 21100, deviceId: null, deviceName: 'Pixel', profiles: true, screenshots: false, screenshotsFixed: false, shake: false, widget: true };
-          else if (method === 'widgetState') result = { away: state.away, placed: false, every: state.every, notify: state.notify };
+          else if (method === 'widgetState') result = { away: state.away, placed: false, every: state.every, notify: state.notify, home: state.home, push: false, tunnel: true };
           else if (method === 'setCheckEvery') state.every = Number(params.minutes);
           else if (method === 'setCheckNotify') state.notify = Boolean(params.on);
+          else if (method === 'setCheckHome') state.home = String(params.home);
           else if (method === 'setWidgetAway') state.away = String(params.away);
           else if (method === 'pushState') result = state.push;
           else if (method === '__pushOn') state.push = { url, p256dh, auth };
@@ -622,7 +623,7 @@ test('the home screen widget in the app: how it gets its numbers away from home;
     },
     [url, keys.p256dh, keys.auth] as const,
   );
-  const app = () => page.evaluate(() => (window as unknown as { __widget: { away: string; calls: string[]; every: number; notify: boolean } }).__widget);
+  const app = () => page.evaluate(() => (window as unknown as { __widget: { away: string; calls: string[]; every: number; notify: boolean; home: string } }).__widget);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/settings/android');
   await page.reload();
@@ -632,18 +633,35 @@ test('the home screen widget in the app: how it gets its numbers away from home;
   await away.scrollIntoViewIfNeeded();
   await lookAt(page, 'phone-android-widget');
 
+  // What the settings come to, in words: at home, away, the notifications (3.1).
+  const summary = page.getByTestId('check-summary');
+  await expect(summary).toContainText('At home: Burrow is asked every 15 minutes');
+  await expect(summary).toContainText('Away: asked every 15 minutes through the tunnel');
+  await expect(summary).toContainText('Notifications for terminals waiting and new alerts');
+  // At home: staying connected, told to the app and said (3.1).
+  const home = page.getByTestId('check-home');
+  await expect(home).toHaveValue('ask');
+  await home.selectOption('live');
+  await expect(page.getByTestId('toasts')).toContainText('Widget setting saved.');
+  await expect.poll(async () => (await app()).home).toBe('live');
+  await expect(summary).toContainText('At home: connected to Burrow; the widget and notifications follow within seconds.');
+
   // How often the app asks Burrow, for the widget and the notifications without push: one interval (3.0).
   const every = page.getByTestId('check-every');
   await expect(every).toHaveValue('15');
   await every.selectOption('60');
   await expect(page.getByTestId('toasts')).toContainText('Widget setting saved.');
   await expect.poll(async () => (await app()).every).toBe(60);
+  await expect(summary).toContainText('Away: asked every 1 hour through the tunnel');
   const notify = page.getByTestId('check-notify');
   await expect(notify).toBeChecked();
   await notify.uncheck();
   await expect.poll(async () => (await app()).notify).toBe(false);
+  // No widget placed and no notifications: nothing to keep up, said so.
+  await expect(summary).toHaveText('Nothing to keep up: no Burrow widget on a home screen, and notifications come through ntfy or are off.');
   await page.reload();
   await expect(every).toHaveValue('60');
+  await expect(home).toHaveValue('live');
   await expect(notify).not.toBeChecked();
   await notify.check();
   await expect.poll(async () => (await app()).notify).toBe(true);
@@ -652,6 +670,7 @@ test('the home screen widget in the app: how it gets its numbers away from home;
   await away.selectOption('last');
   await expect(page.getByTestId('toasts')).toContainText('Widget setting saved.');
   await expect.poll(async () => (await app()).away).toBe('last');
+  await expect(summary).toContainText('Away: not asked; the widget keeps its last numbers');
   // By push without notifications on this phone: refused, said, left as it was.
   await away.selectOption('push');
   await expect(page.getByTestId('toasts')).toContainText('Turn on notifications on this phone first');

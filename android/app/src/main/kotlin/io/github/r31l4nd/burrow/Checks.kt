@@ -29,6 +29,7 @@ object Checks {
      * interval for both: each answer carries the widget's numbers and what to notify.
      */
     fun schedule(context: Context) {
+        Live.sync(context)
         val prefs = Prefs(context)
         val js = context.getSystemService(JobScheduler::class.java) ?: return
         if (!Widget.placed(context) && !on(prefs)) {
@@ -68,7 +69,8 @@ object Checks {
         return Decision(fresh, alerts.takeIf { last in 0 until it }, JSONObject().put("calls", keys).put("alerts", alerts).toString())
     }
 
-    /** An answer of Burrow's (checks on only): its notifications shown, what was told kept. */
+    /** An answer of Burrow's (checks on only): its notifications shown, what was told kept. One at a time: the live connection and a check can answer together. */
+    @Synchronized
     fun answered(context: Context, o: JSONObject) {
         val prefs = Prefs(context)
         if (!on(prefs)) return
@@ -106,7 +108,10 @@ class CheckJob : JobService() {
         Thread {
             try {
                 val prefs = Prefs(this)
-                Widget.refresh(this, tunnelAway = Checks.on(prefs) || prefs.widgetAway == "tunnel")
+                // Away: as set for the widget, for the notifications too (one setting for both, 3.1).
+                Widget.refresh(this, tunnelAway = prefs.widgetAway == "tunnel")
+                // Still running when it should (Android stopped it, or could not start it from the background).
+                Live.sync(this)
             } finally {
                 jobFinished(params, false)
             }

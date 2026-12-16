@@ -74,6 +74,13 @@
     <string name="keepalive_title">Burrow: connection kept open</string>
     <string name="keepalive_text">A direct session through WireGuard stays open in the background.</string>
     <string name="keepalive_stop">Stop</string>
+    <string name="live_channel">Staying connected at home</string>
+    <string name="live_title">Burrow: keeping up</string>
+    <string name="live_home">At home, connected: the widget and notifications follow within seconds.</string>
+    <string name="live_connecting">Connecting to Burrow</string>
+    <string name="live_away_tunnel">Not at home: Burrow is asked through the tunnel now and then.</string>
+    <string name="live_away_last">Not at home: the widget keeps its last numbers until you are back.</string>
+    <string name="live_away_push">Not at home: the widget gets its numbers by push.</string>
     <string name="reason_connect">The server refuses the connection: Burrow is not running, or not on this address.</string>
     <string name="reason_lookup">This address is not known here: no network, or the name only works at home.</string>
     <string name="reason_timeout">No answer from the server in time.</string>

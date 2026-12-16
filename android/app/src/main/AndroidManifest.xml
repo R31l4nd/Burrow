@@ -147,6 +147,24 @@
                 android:value="An SSH session the user chose to keep open, over the app's own WireGuard tunnel" />
         </service>
 
+        <!-- Staying connected to Burrow at home, for the widget and notifications without ntfy (Live.kt). -->
+        <service
+            android:name=".LiveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="One connection to the user's own Burrow server on the home network, chosen by the user, for notifications without a push app" />
+        </service>
+        <receiver
+            android:name=".LiveStart"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- The home screen widget (Widget.kt). -->
         <receiver
             android:name=".BurrowWidget"

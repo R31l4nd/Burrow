@@ -1,0 +1,1 @@
+Zonder ntfy: "Thuis: verbonden blijven" in Instellingen. Op je thuisnetwerk houdt de app een verbinding met Burrow open, zodat wachtende terminals, nieuwe meldingen en de widget binnen seconden volgen. Een stille melding laat zien dat het loopt. Widget en deze meldingen delen nu een set instellingen, in woorden uitgelegd.

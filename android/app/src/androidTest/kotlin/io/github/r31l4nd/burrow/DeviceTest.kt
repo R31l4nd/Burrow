@@ -1303,6 +1303,37 @@ class DeviceTest : WebTestBase() {
         }
     }
 
+    /**
+     * Staying connected at home (3.1): chosen in Burrow's page, the app's service holds a connection
+     * to Burrow (reachable directly here, as at home), says so in its notification and keeps the
+     * widget's numbers from it; asked again instead, the service and its notification go.
+     */
+    @Test
+    fun tzc3_stayConnectedAtHome() {
+        shell("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS")
+        val prefs = Prefs(ctx)
+        prefs.checkNotify = true
+        prefs.pushEndpoint = null
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        val live = { nm.activeNotifications.firstOrNull { it.id == 4 }?.notification?.extras?.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString() }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val web = main(scenario)
+            opened(web)
+            js(web, "location.hash = '#/settings/android'")
+            waitJs(web, "document.querySelector('[data-testid=check-home]')", 30_000)
+            prefs.widgetLast = null
+            js(web, "(s => { s.value = 'live'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('[data-testid=check-home]'))")
+            waitUntil("the choice kept by the app", 10_000) { prefs.checkHome == "live" }
+            waitUntil("connected at home, said in its notification: ${live()}", 30_000) { live() == ctx.getString(R.string.live_home) }
+            waitUntil("the widget's numbers from the connection", 15_000) { WidgetNumbers.stored(prefs.widgetLast) != null }
+            waitJs(web, "document.querySelector('[data-testid=check-summary]').textContent.includes(${org.json.JSONObject.quote(tr("android.sumHomeLive").take(20))})", 10_000)
+            screenshot("17-stay-connected")
+            js(web, "(s => { s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('[data-testid=check-home]'))")
+            waitUntil("asked again", 10_000) { prefs.checkHome == "ask" }
+            waitUntil("the service gone, with its notification", 15_000) { live() == null }
+        }
+    }
+
     @Test
     fun tzc_ownPushNotifications() {
         // Notifications allowed, as the person would when Android asks.

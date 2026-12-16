@@ -885,6 +885,22 @@ Checked 2026-10-06.
 
 ## Android and the tunnel
 
+- **Home Assistant**'s companion app has a *persistent connection* setting
+  (never, only on the home network, always, while the screen is on): its
+  own notifications over a WebSocket held by a foreground service, with a
+  notification Android requires, instead of Firebase. **ntfy**'s app does
+  the same for every topic (*instant delivery*). Android lets periodic work
+  run every 15 minutes at the least (JobScheduler, WorkManager).
+  - Taken over (3.1.0): *At home: Stay connected*, a foreground service
+    holding one server-sent events stream (`/api/widget/live`) while
+    Burrow answers the phone directly; the widget's numbers, the sessions
+    waiting and new alerts as they change. Away from home no connection is
+    held (a tunnel held up all day costs the battery); the away setting the
+    widget had now applies to the notifications without ntfy too, and the
+    settings say in words what they come to. Not taken over: *always*
+    (through the tunnel), and exact alarms (a special permission since
+    Android 14, and about once in nine minutes while the phone sleeps).
+
 - **Home Assistant**'s companion app has home screen widgets (an entity's
   state, refreshed by its own push and every 15 to 30 minutes); **Nextcloud**
   and **Proxmox**'s app have none for status. Android lets a widget update

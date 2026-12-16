@@ -161,15 +161,7 @@ object Widget {
             }
             try {
                 when (c.responseCode) {
-                    200 -> {
-                        val o = JSONObject(c.inputStream.bufferedReader().readText())
-                        val n = WidgetNumbers.fromBurrow(o) ?: error("not Burrow's numbers")
-                        prefs.widgetLast = n.json()
-                        prefs.widgetSignIn = false
-                        // The sessions waiting and new alerts, when the checks stand in for push (3.0).
-                        Checks.answered(context, o)
-                        true
-                    }
+                    200 -> took(context, JSONObject(c.inputStream.bufferedReader().readText())) || error("not Burrow's numbers")
                     401 -> {
                         prefs.widgetSignIn = true
                         false
@@ -180,6 +172,20 @@ object Widget {
                 c.disconnect()
             }
         }.getOrNull()
+    }
+
+    /**
+     * An answer of Burrow's, asked or live (Live.kt): its numbers kept and drawn, and its sessions
+     * waiting and new alerts told when the checks stand in for push (3.0). False when it is not Burrow's.
+     */
+    fun took(context: Context, o: JSONObject): Boolean {
+        val n = WidgetNumbers.fromBurrow(o) ?: return false
+        val prefs = Prefs(context)
+        prefs.widgetLast = n.json()
+        prefs.widgetSignIn = false
+        Checks.answered(context, o)
+        render(context, failed = false)
+        return true
     }
 
     /** Numbers pushed by Burrow (Push.kt): kept and shown. */

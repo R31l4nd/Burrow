@@ -284,12 +284,20 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
             }
 
             // The home screen widget (2.11.0): how it gets its numbers away from home, and whether there is one.
-            "widgetState" -> answer(Result.success(BridgeProtocol.obj("away" to prefs.widgetAway, "placed" to Widget.placed(activity), "every" to prefs.checkEvery, "notify" to prefs.checkNotify)))
+            "widgetState" -> answer(Result.success(BridgeProtocol.obj("away" to prefs.widgetAway, "placed" to Widget.placed(activity), "every" to prefs.checkEvery, "notify" to prefs.checkNotify, "home" to prefs.checkHome, "push" to (prefs.pushEndpoint != null), "tunnel" to app.wireguard.configured)))
             // How often Burrow is asked (the widget, and notifications without push), and whether it notifies (3.0, Checks.kt).
             "setCheckEvery" -> {
                 val m = p.optInt("minutes")
                 if (m !in Checks.EVERY) return answer(Result.failure(IllegalArgumentException("unknown: $m")))
                 prefs.checkEvery = m
+                Checks.schedule(activity)
+                answer(Result.success(null))
+            }
+            // At home: the checks, or one connection held open (3.1, Live.kt).
+            "setCheckHome" -> {
+                val home = p.optString("home")
+                if (home !in setOf("ask", "live")) return answer(Result.failure(IllegalArgumentException("unknown: $home")))
+                prefs.checkHome = home
                 Checks.schedule(activity)
                 answer(Result.success(null))
             }
@@ -305,6 +313,8 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
                 if (away !in setOf("tunnel", "last", "push")) return answer(Result.failure(IllegalArgumentException("unknown: $away")))
                 prefs.widgetAway = away
                 Widget.poke(activity)
+                // The notification of staying connected says what happens away from home.
+                Live.sync(activity)
                 answer(Result.success(null))
             }
 

@@ -73,6 +73,13 @@
     <string name="keepalive_title">Burrow: verbinding blijft open</string>
     <string name="keepalive_text">Een directe sessie via WireGuard blijft op de achtergrond open.</string>
     <string name="keepalive_stop">Stoppen</string>
+    <string name="live_channel">Thuis verbonden blijven</string>
+    <string name="live_title">Burrow: bijhouden</string>
+    <string name="live_home">Thuis, verbonden: widget en meldingen volgen binnen seconden.</string>
+    <string name="live_connecting">Verbinden met Burrow</string>
+    <string name="live_away_tunnel">Niet thuis: Burrow wordt af en toe via de tunnel gevraagd.</string>
+    <string name="live_away_last">Niet thuis: de widget houdt zijn laatste cijfers tot je terug bent.</string>
+    <string name="live_away_push">Niet thuis: de widget krijgt zijn cijfers via push.</string>
     <string name="reason_connect">De server weigert de verbinding: Burrow draait niet, of niet op dit adres.</string>
     <string name="reason_lookup">Dit adres is hier onbekend: geen netwerk, of de naam werkt alleen thuis.</string>
     <string name="reason_timeout">De server antwoordt niet op tijd.</string>

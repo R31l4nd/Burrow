@@ -77,8 +77,9 @@ describe('bad input on every route', () => {
     const bodies: unknown[] = [null, [], 'text', 12, { id: 'x', path: '../../etc/passwd', name: 'x'.repeat(5000) }, { hostId: -1, hostIds: ['a'], port: 70000 }];
     const wrong: string[] = [];
     for (const r of api()) {
-      // A few routes end the session or the server's state for the rest; one fetches from GitHub (its own test, android.test.ts).
-      if (/logout|sign-?out|account\/sessions|setup\/|restart|self-?update|backups\/restore|fetch-release/i.test(r.url)) continue;
+      // A few routes end the session or the server's state for the rest; one fetches from GitHub (its own test, android.test.ts);
+      // one is a stream that stays open while signed in (staying connected at home, its own test in widget.test.ts).
+      if (/logout|sign-?out|account\/sessions|setup\/|restart|self-?update|backups\/restore|fetch-release|^\/api\/widget\/live$/i.test(r.url)) continue;
       const tries: [string, unknown][] = [[fill(r.url, 'odd'), undefined]];
       if (r.method !== 'GET' && r.method !== 'DELETE') for (const b of bodies) tries.push([fill(r.url), b]);
       for (const [url, body] of tries) {

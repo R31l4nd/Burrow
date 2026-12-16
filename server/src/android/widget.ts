@@ -1,10 +1,10 @@
-import { count, eq, gt } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import { and, count, eq, gt } from 'drizzle-orm';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { sameWidget, type SessionCallInfo, type WidgetHost, type WidgetSummary } from '@burrow/shared';
 import { readUpTo } from '../alerts/routes.js';
 import type { Ctx } from '../context.js';
-import { alerts, devices, hosts, pushSubscriptions, users } from '../db/schema.js';
+import { alerts, devices, hosts, pushSubscriptions, sessions, users } from '../db/schema.js';
 import { parseDeviceKey, verifyDeviceSignature } from '../auth/devices.js';
 import type { PackageChecks } from '../hosts/packages.js';
 import type { StatusMonitor } from '../hosts/status.js';
@@ -94,6 +94,40 @@ export class WidgetPusher {
   }
 }
 
+// Staying connected at home (3.1): the app's service holds one of these open while Burrow answers it
+// directly, and gets the numbers and the sessions waiting when they change, within seconds. Checked
+// every few seconds; a line now and then keeps proxies (nginx: 60 s) from closing it; ended after a
+// while so the phone connects again and its sign-in is checked anew (signed out: ended sooner).
+export const LIVE_CHECK_MS = 3000;
+const LIVE_BEAT_MS = 45_000;
+const LIVE_MAX_MS = 30 * 60_000;
+
+/** Server-sent events: the answer as for an ask, sent first and again when it changed; null ends it. */
+function live(reply: FastifyReply, next: () => WidgetSummary | null): void {
+  reply.hijack();
+  const res = reply.raw;
+  res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no', 'x-content-type-options': 'nosniff' });
+  let last = '';
+  const timers: NodeJS.Timeout[] = [];
+  const end = () => {
+    for (const t of timers) clearInterval(t);
+    if (!res.writableEnded) res.end();
+  };
+  const send = () => {
+    const w = next();
+    if (!w) return end();
+    const { at: _at, ...rest } = w;
+    const key = JSON.stringify(rest);
+    if (key === last) return;
+    last = key;
+    res.write(`data: ${JSON.stringify(w)}\n\n`);
+  };
+  send();
+  timers.push(setInterval(send, LIVE_CHECK_MS), setInterval(() => res.write(': still here\n\n'), LIVE_BEAT_MS), setTimeout(end, LIVE_MAX_MS));
+  res.on('close', end);
+  res.on('error', end);
+}
+
 /** What the widget's key signs: its phone, the moment, and which Burrow (a signature for another Burrow is of no use here). */
 export const widgetMessage = (origin: string, deviceId: number, ts: number) => ['burrow-widget', origin, String(deviceId), String(ts)].join('\n');
 
@@ -103,12 +137,18 @@ export function registerWidgetRoutes(app: FastifyInstance, c: Ctx, status: Statu
   // Asked (not pushed): with the sessions waiting, for the app that checks now and then (3.0).
   const asked = (userId: number): WidgetSummary => ({ ...widgetSummary(c, status, packages, userId), calls: widgetCalls(calls(userId)) });
   app.get('/api/widget', { config: { auth: 'user' } }, async (req): Promise<WidgetSummary> => asked(requireAuth(req).user.id));
+  // The same, live (staying connected at home): as long as this sign-in holds.
+  app.get('/api/widget/live', { config: { auth: 'user' } }, async (req, reply) => {
+    const a = requireAuth(req);
+    const held = () => !!c.db.select({ id: sessions.idHash }).from(sessions).where(and(eq(sessions.idHash, a.session.idHash), gt(sessions.expiresAt, c.now()))).get();
+    live(reply, () => (held() ? asked(a.user.id) : null));
+  });
 
   // The phone's widget from the background, its sign-in expired (seven days unused): signed with the
   // widget's own key, "<deviceId>.<ms>.<signature>". The counts and nothing else; each moment once.
   const lastTs = new Map<number, number>();
-  app.get('/api/widget/device', { config: { auth: 'public' } }, async (req): Promise<WidgetSummary> => {
-    const m = /^(\d+)\.(\d+)\.([A-Za-z0-9+/=]{20,200})$/.exec(String(req.headers['x-burrow-widget'] ?? ''));
+  const byKey = (header: unknown): { userId: number; deviceId: number } => {
+    const m = /^(\d+)\.(\d+)\.([A-Za-z0-9+/=]{20,200})$/.exec(String(header ?? ''));
     if (!m) throw new HttpError(401, 'unauthenticated');
     const deviceId = Number(m[1]);
     const ts = Number(m[2]);
@@ -118,7 +158,14 @@ export function registerWidgetRoutes(app: FastifyInstance, c: Ctx, status: Statu
     lastTs.set(deviceId, ts);
     const user = c.db.select({ id: users.id }).from(users).where(eq(users.id, device.userId)).get();
     if (!user) throw new HttpError(401, 'unauthenticated');
-    return asked(user.id);
+    return { userId: user.id, deviceId };
+  };
+  app.get('/api/widget/device', { config: { auth: 'public' } }, async (req): Promise<WidgetSummary> => asked(byKey(req.headers['x-burrow-widget']).userId));
+  // Live with the widget's key: as long as the phone and its key are there.
+  app.get('/api/widget/device/live', { config: { auth: 'public' } }, async (req, reply) => {
+    const { userId, deviceId } = byKey(req.headers['x-burrow-widget']);
+    const held = () => !!c.db.select({ key: devices.widgetKey }).from(devices).where(and(eq(devices.id, deviceId), eq(devices.userId, userId))).get()?.key;
+    live(reply, () => (held() ? asked(userId) : null));
   });
 
   // This phone's widget key, from the phone itself (signed in with its device key).

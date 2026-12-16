@@ -6,10 +6,22 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-16
+
+### Added
+
+- Android app, without ntfy: *At home: Stay connected*. While Burrow answers the phone on the home network, the app holds one connection open and the widget, terminals waiting and new alerts follow within seconds, not every 15 minutes or more. A quiet notification says it runs and what happens away from home. Off by default (*Settings -> Android app -> Widget and notifications without ntfy*).
+
 ### Changed
+
+- Android app: the widget's settings and the notifications without ntfy are one block, *Widget and notifications without ntfy*, with what the settings come to said in words under it. *Away from home* now counts for both: chosen not to ask, no notifications are asked for away either (they were asked through the tunnel anyway).
 
 - Faster checks before a release (audit 2026-12-15 A9): the test instance watches a stack 10 s after a deploy or update instead of 60 s (`BURROW_UPDATE_SETTLE_SECONDS`, for tests only; an install still watches 60 s), and the phone's files tests run beside the others.
 - Smaller parts in the code (audit 2026-12-15 A10), nothing different to see: a finger's selection in a terminal (`lib/termpick.svelte.ts`, `TermPick.svelte`), where a log view reads from (`lib/logurl.ts`), the terminal's share dialog (`TermShareDialog.svelte`) and the history layer's commands on the host (`terminal/history.ts`) each in a file of their own, with unit tests.
+
+### Verified
+
+- The gate (e2e 72 minutes, was 88), the Android app's test on an emulator (with the update from 3.0.0), and a fresh install. Staying connected at home: the stream sends the numbers at once and again when they change and ends on sign-out or when the phone's widget key is gone (server tests); on the emulator, chosen in the page, the service connects, says so in its notification and keeps the widget's numbers, and goes with its notification when asking is chosen again. The settings' lines in words for each combination (unit tests) and in the page (e2e). The finger selection, the log view and the share dialog after their move (unit and e2e).
 
 ## [3.0.0] - 2026-12-15
 

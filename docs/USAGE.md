@@ -853,22 +853,27 @@ Install it from *Settings -> Android app*. The app:
   allow (see Files above);
 - has a home screen widget (hold an empty spot on the home screen ->
   *Widgets* -> Burrow): how many hosts are up, new alerts and hosts with
-  package updates, counts only. At home it asks as often as *Ask Burrow
-  every* says (15 minutes by default) and when you leave the app. Away from
-  home it does what *Settings -> Android app -> Home screen widget, away
-  from home* says: bring the app's own WireGuard tunnel up for a few seconds
-  to ask, show the last numbers with their time, or get new numbers by push
-  when they change (notifications on, through the ntfy app or another
-  UnifiedPush app);
-- without ntfy, still notifies: with *Notifications without ntfy too* on
-  (the default) and Burrow's push off on the phone, each time the app asks
-  Burrow (*Ask Burrow every*: 15, 30 minutes, 1 or 3 hours; the same answer
-  serves the widget) terminals waiting for you and new alerts become
-  notifications. Away from home it asks through the tunnel for a few
-  seconds when WireGuard is set up. Android runs it at that interval at
-  best and later while the phone sleeps, from minutes to an hour or more:
-  push through ntfy comes within seconds. Without a widget and with this
-  off, the app does not ask at all;
+  package updates, counts only;
+- without ntfy, still notifies: with *Notifications without ntfy* on (the
+  default) and Burrow's push off on the phone, terminals waiting for you and
+  new alerts become notifications whenever the app hears from Burrow;
+- keeps the widget and those notifications up to date as *Settings ->
+  Android app -> Widget and notifications without ntfy* says, the same for
+  both; the lines under it say in words what the settings come to:
+  - *At home*: *Ask Burrow now and then* (as often as *Ask Burrow every*
+    says: 15, 30 minutes, 1 or 3 hours; Android runs it at that interval at
+    best and later while the phone sleeps), or *Stay connected*: while
+    Burrow answers the phone directly, the app holds one connection to it
+    open and hears of a change within seconds. A quiet notification
+    ("Burrow: keeping up") stays while it runs and says whether it is
+    connected at home or what happens away;
+  - *Away from home*: ask through the app's own WireGuard tunnel for a few
+    seconds at that interval, not ask at all (the widget keeps its last
+    numbers with their time), or let Burrow push the widget's numbers when
+    they change (needs notifications through ntfy on the phone);
+  - push through ntfy comes within seconds anywhere and needs none of this.
+    With no widget and the notifications by ntfy or off, the app asks
+    nothing and holds nothing open;
 - downloads files itself, with how far it is and how long it still takes in
   the notification, in Burrow's busy pill and as a thin bar over an app
   tab. *Stop* ends one; one that broke off (the phone left the Wi-Fi) offers

@@ -1,6 +1,7 @@
 import { createECDH, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { Host, WidgetSummary } from '@burrow/shared';
 import { alerts, devices, hostPackages, pushSubscriptions } from '../../src/db/schema.js';
@@ -134,6 +135,71 @@ describe("the widget's numbers", () => {
   });
 });
 
+
+describe('staying connected at home (3.1): the numbers and the sessions waiting as they change', () => {
+  /** The events of a stream, one at a time; done when it ended. */
+  async function events(url: string, headers: Record<string, string>) {
+    const res = await fetch(url, { headers });
+    const reader = res.body!.getReader();
+    let buf = '';
+    const next = async (): Promise<WidgetSummary | 'ended'> => {
+      for (;;) {
+        const at = buf.indexOf('\n\n');
+        if (at >= 0) {
+          const ev = buf.slice(0, at);
+          buf = buf.slice(at + 2);
+          const data = ev.split('\n').find((l) => l.startsWith('data: '));
+          if (data) return JSON.parse(data.slice(6)) as WidgetSummary;
+          continue;
+        }
+        const r = await reader.read();
+        if (r.done) return 'ended';
+        buf += Buffer.from(r.value).toString('utf8');
+      }
+    };
+    return { status: res.status, type: res.headers.get('content-type'), next, stop: () => reader.cancel() };
+  }
+
+  it('signed in: the answer at once, again when it changes, and no longer once signed out', async () => {
+    const t = await makeApp();
+    await setupAdmin(t);
+    const nas = await t.json<Host>('POST', '/api/hosts', { name: 'nas', address: '192.0.2.10' });
+    await t.app.listen({ host: '127.0.0.1', port: 0 });
+    const base = `http://127.0.0.1:${(t.app.server.address() as AddressInfo).port}`;
+    expect((await fetch(`${base}/api/widget/live`)).status).toBe(401);
+    const s = await events(`${base}/api/widget/live`, { cookie: t.cookie! });
+    expect(s.status).toBe(200);
+    expect(s.type).toContain('text/event-stream');
+    expect(await s.next()).toMatchObject({ hosts: { total: 1 }, alerts: 0, calls: [] });
+    // A new alert: sent within the few seconds of a check.
+    t.ctx.db.insert(alerts).values({ ruleId: null, ruleName: 'Host health', hostId: nas.id, container: '@disk /', title: 'disk 95% full', detail: null, at: new Date(t.ctx.now()).toISOString(), count: 1, read: false, pushed: 'no', createdAt: t.ctx.now() + 1000, updatedAt: t.ctx.now() + 1000 }).run();
+    expect(await s.next()).toMatchObject({ alerts: 1 });
+    // Signed out: the stream ends at the next check.
+    await t.request('POST', '/api/auth/logout', {});
+    expect(await s.next()).toBe('ended');
+    await t.close();
+  }, 20_000);
+
+  it("with the widget's own key: once per moment, ended when the phone's key is taken away", async () => {
+    const t = await makeApp();
+    await setupAdmin(t);
+    const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const spki = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+    const d = t.ctx.db.insert(devices).values({ userId: 1, name: 'Pixel', publicKey: spki, createdAt: t.ctx.now(), widgetKey: spki }).returning().get();
+    const header = (ts: number) => `${d.id}.${ts}.${sign('sha256', Buffer.from(widgetMessage(t.ctx.config.origin, d.id, ts)), { key: privateKey, dsaEncoding: 'der' }).toString('base64')}`;
+    await t.app.listen({ host: '127.0.0.1', port: 0 });
+    const url = `http://127.0.0.1:${(t.app.server.address() as AddressInfo).port}/api/widget/device/live`;
+    const h = header(t.ctx.now());
+    const s = await events(url, { 'x-burrow-widget': h });
+    expect(s.status).toBe(200);
+    expect(await s.next()).toMatchObject({ hosts: { total: 0 }, alerts: 0 });
+    // The same moment again: refused, as for an ask.
+    expect((await fetch(url, { headers: { 'x-burrow-widget': h } })).status).toBe(401);
+    t.ctx.db.update(devices).set({ widgetKey: null }).where(eq(devices.id, d.id)).run();
+    expect(await s.next()).toBe('ended');
+    await t.close();
+  }, 20_000);
+});
 
 describe('the sessions waiting, for the app that checks instead of push (3.0)', () => {
   it('the newest five, their names and words short', () => {
