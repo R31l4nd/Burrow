@@ -6,6 +6,18 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-16
+
+The release of 3.1.0, which did not come out: its build stopped on a test, not on Burrow. Nothing changed in the app since 3.1.0.
+
+### Fixed
+
+- The gate's check that every control is pressed by a test counted a stack deploy that the busy list happened to show on another lane's screen: there one run and not the next. The busy list's line for a running operation has a test id of its own, pressed by the tour, so it is the same control wherever it shows.
+
+### Verified
+
+- The gate, the Android app's test on an emulator (with the update from 3.0.0), and a fresh install. The tour's busy list opens the operation's stack from its line.
+
 ## [3.1.0] - 2026-12-16
 
 ### Added

@@ -811,7 +811,7 @@ async function tour(page: Page, vp: (typeof VARIANTS)[number][0], size: { width:
       },
       // The running operation's line opens its stack.
       extra: async (p: Page) => {
-        await p.getByTestId('activity-op').getByRole('button').first().click();
+        await p.getByTestId('activity-op-link').first().click();
         await expect(p).toHaveURL(/#\/stacks\/\d+\/burrowtest/);
       },
     },

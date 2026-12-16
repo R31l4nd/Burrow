@@ -69,6 +69,7 @@
           <div class="row">
             <button
               class="label oplink"
+              data-testid="activity-op-link"
               onclick={() => {
                 transfers.open = false;
                 go(`/stacks/${op.hostId}/${encodeURIComponent(op.project)}`);

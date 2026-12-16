@@ -1,0 +1,1 @@
+Without ntfy: "At home: Stay connected" in Settings. While on your home network the app keeps one connection to Burrow, so terminals waiting for you, new alerts and the widget follow within seconds. A quiet notification shows it runs. The widget and these notifications now share one set of settings, explained in words.
