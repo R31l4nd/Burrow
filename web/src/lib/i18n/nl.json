@@ -1859,6 +1859,7 @@
   "analyze.askOld": "Gemaakt voordat doorvragen kon: analyseer opnieuw om erover te vragen.",
   "analyze.askMax": "{n} {n:vraag|vragen} gesteld: analyseer opnieuw om meer te vragen.",
   "help.analyze": "De regels gaan naar het taalmodel uit Instellingen -> AI. Burrow groepeert eerst herhaalde regels, zet fouten voorop en maskeert wachtwoorden, tokens en e-mailadressen (en IP-adressen als het model niet in je eigen netwerk staat). Pin regels om alleen die te sturen.",
+  "help.analyzeDeep": "Stuurt dezelfde regels, gegroepeerd en met geheimen gemaskeerd, naar {deep} met de Claude-sleutel uit Instellingen -> AI, in plaats van naar {model}. Een groter model: het zoekt verder naar de oorzaak, duurt langer en kost meer, tegen de prijzen van Anthropic (de prijzen in Instellingen zijn die van {model}, dus er staat geen bedrag bij). Alleen voor deze analyse: het vinkje blijft niet staan.",
   "alerts.title": "Meldingen",
   "alerts.none": "Geen meldingen. Crashes, OOM-kills, unhealthy containers en herstartlussen verschijnen hier.",
   "alerts.new": "nieuw",

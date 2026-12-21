@@ -354,3 +354,19 @@ test('several apps changed at once in Manage: picked, a group and "in a new tab"
   await page.unroute('**/api/apps');
   await page.unroute(/\/api\/apps\/91\d\d$/);
 });
+
+test('an app that is watched shows whether it is up', async ({ page }) => {
+  await signIn(page);
+  // Here, after the test above, not in another lane's spec: that one starts from no apps at all.
+  const url = `${APPS_BASE}/app-ok?uptime=1`;
+  const app = await page.evaluate(async (u) => {
+    const r = await fetch('/api/apps', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Uptime probe', url: u, monitor: true }) });
+    return (await r.json()) as { id: number; up: boolean | null };
+  }, url);
+  expect(app.up).toBe(true);
+  await page.goto('/#/apps');
+  const tile = page.locator('.tile-wrap', { hasText: 'Uptime probe' }).first();
+  await expect(tile.getByTestId('app-state')).toHaveText('100%');
+  await lookAt(page, 'apps-uptime');
+  await page.evaluate(async (id) => void (await fetch(`/api/apps/${id}`, { method: 'DELETE' })), app.id);
+});

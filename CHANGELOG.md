@@ -6,6 +6,19 @@ says how it was verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- Release notes as Dozzle writes them (report b5e092): "&nbsp;" and the tags `<samp>`, `<kbd>` and `<tt>` were shown as written, and the items of a list in a list stood beside the item they belong to. Entities are shown as their character, those tags as code, and a list in a list inside its item, as GitHub shows them.
+- An analysis' "Deeper analysis with Claude" (report b0f45a) says what it does: its help names the model it goes to and the key it uses, that it costs more at Anthropic's prices, and that the box is not kept; what is sent names that model, not just "Claude". An answer by another model than the one the prices in Settings are for says its tokens, no longer a cost worked out with the wrong prices. The same in a file's Ask AI.
+
+### Changed
+
+- Tests and CI only, nothing to see in Burrow: two CI runs were red in a row on e2e lanes running side by side: an app made in one lane while the other counted on none, and a control seen in one run and not the next. The specs that change a setting for the whole instance run in one lane, and a unit test keeps it so (the AI settings excepted, with why); the terminal panel's test counts and removes only its own sessions. GitHub Actions' checkout and upload-artifact on Node 24 (v6), the pinned images on their newest digests.
+
+### Security
+
+- Vite 8.3.8: a critical advisory (GHSA-p4f5-76q4-ffq7) for its development server, reachable over the network. Only the development setup runs it (`make dev`); the image serves the built web app, without Vite.
+
 ## [3.1.1] - 2026-12-16
 
 The release of 3.1.0, which did not come out: its build stopped on a test, not on Burrow. Nothing changed in the app since 3.1.0.

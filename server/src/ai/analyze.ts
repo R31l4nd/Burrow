@@ -414,9 +414,12 @@ export function registerAnalyzeRoutes(app: FastifyInstance, ctx: Ctx, monitor: D
   });
 
   // The prices too, so an answer can say what it about cost (report 18efc8).
-  // model: named in the dialog before anything is sent (A3-WEB-07).
+  // model: named in the dialog before anything is sent (A3-WEB-07); deepModel too, the one the
+  // deeper analysis goes to (report b0f45a: the box said "Claude", not what that does or costs).
   app.get('/api/ai/analyze/options', { config: { auth: 'user' } }, async () => {
     const s = streamerFor(ctx);
-    return { available: s !== null, deep: deepAvailable(ctx), prices: getAiSettings(ctx).prices, model: s ? `${s.id}:${s.model}` : null };
+    const deep = deepAvailable(ctx);
+    const d = deep ? streamerFor(ctx, true) : null;
+    return { available: s !== null, deep, deepModel: d ? `${d.id}:${d.model}` : null, prices: getAiSettings(ctx).prices, model: s ? `${s.id}:${s.model}` : null };
   });
 }

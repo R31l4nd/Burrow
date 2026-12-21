@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       # No token left in .git/config while the gate's packages run (A3-OPS-14).
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       # The same gate as the pre-push hook; everything runs in Docker.
@@ -24,7 +24,7 @@ jobs:
           CI: 'true'
       - name: Playwright report
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: playwright-report
           path: e2e/playwright-report
@@ -38,7 +38,7 @@ jobs:
     outputs:
       latest: ${{ steps.tag.outputs.latest }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -57,7 +57,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       # amd64 and arm64 (a Raspberry Pi 4/5, an ARM mini PC): the Dockerfile
@@ -170,7 +170,7 @@ jobs:
       # Whether there is a key, not the key: the secrets go only to the step that signs (A3-OPS-07).
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       # compose needs an origin; an http one gives the public APK no

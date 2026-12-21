@@ -630,10 +630,24 @@ async function tour(page: Page, vp: (typeof VARIANTS)[number][0], size: { width:
           {
             name: 'analyse',
             url: `/#/logs?t=${real.id}:burrowtest-web,${real.id}:burrowtest-worker`,
-            ready: logLines,
-            // Also the question for Claude or ChatGPT, masked, in a link.
+            // Also the question for Claude or ChatGPT, masked, in a link. With a Claude key beside
+            // another model: the deeper analysis says which model it goes to, and what it is (report b0f45a).
+            ready: async (p: Page) => {
+              await p.route('**/api/ai/analyze/options', (r) => r.fulfill({ json: { available: true, deep: true, deepModel: 'anthropic:claude-tour', prices: { input: 1, output: 2, currency: 'USD' }, model: 'ollama:gemma4:e2b' } }));
+              // Asked when the page is made (the log view and its dialog): made again, with the stand-in.
+              await p.reload();
+              await logLines(p);
+            },
             open: async (p: Page) => {
               await p.getByTestId('analyze-open').click();
+              await expect(p.getByTestId('analyze-sends')).toContainText('ollama:gemma4:e2b');
+              await p.getByTestId('analyze-deep').check();
+              await expect(p.getByTestId('analyze-sends')).toContainText('anthropic:claude-tour');
+              await p.getByTestId('analyze-deep-row').locator('.helptip button').click();
+              await expect(p.locator('.helptip [role=note]')).toContainText('anthropic:claude-tour');
+              // Closed again: open, it lies over the buttons below in the picture (as it would for anyone reading it).
+              await p.getByTestId('analyze-deep-row').locator('.helptip button').click();
+              await expect(p.locator('.helptip [role=note]')).toHaveCount(0);
               await expect(p.getByRole('link', { name: 'Claude' })).toHaveAttribute('href', /^https:\/\/claude\.ai\/new\?q=.+/, { timeout: 15_000 });
               await expect(p.getByRole('link', { name: 'ChatGPT' })).toHaveAttribute('href', /^https:\/\/chatgpt\.com\/\?q=.+/);
             },

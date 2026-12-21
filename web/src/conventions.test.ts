@@ -150,4 +150,47 @@ describe('e2e conventions', () => {
       .filter((f) => /import \{[^}]*\btest\b[^}]*\} from '@playwright\/test'/.test(readFileSync(join(dir, f), 'utf8')));
     expect(direct).toEqual([]);
   });
+
+  it('a setting for the whole instance is changed by the specs of one lane only: the lanes run side by side (two CI runs red in a row, 2026-12-16)', () => {
+    const root = join(SRC, '..', '..', 'e2e');
+    const config = readFileSync(join(root, 'playwright.config.ts'), 'utf8');
+    const lane = (name: string) => new RegExp(new RegExp(`const ${name} = /(.+)/;`).exec(config)![1]!);
+    const docker = lane('DOCKER_LANE');
+    const side = lane('SIDE_LANE');
+    // Run after the lanes, or not in one: what they change cannot meet a lane's.
+    const notLane = /^workspace-(tour|sizes|sweep|global|usage)\.spec\.ts$|^(?!workspace|terminal)/;
+    const laneOf = (spec: string) => (docker.test(spec) ? 'docker' : side.test(spec) ? 'side' : notLane.test(spec) ? null : 'desktop');
+    // Each setting: its API and its page. A spec writes it through the API, or on its page unless it stands in for the API there.
+    const settings: Record<string, { api: string; page: string }> = {
+      ai: { api: '/api/settings/ai', page: '#/settings/ai' },
+      'host defaults': { api: '/api/host-defaults', page: '#/settings/hosts' },
+      'single sign-on': { api: '/api/settings/oidc', page: '#/settings/sso' },
+      system: { api: '/api/settings/system', page: '#/settings/system' },
+    };
+    // Looks only: what it does there changes nothing.
+    const looksOnly: Record<string, string[]> = {
+      'workspace-users.spec.ts': ['ai'], // an operator is shown no AI section, by its address either
+    };
+    // Known and accepted, with why. The AI settings: the docker lane's analyses (alerts, reports,
+    // extras) need the real Docker's logs, the desktop lane's (the terminal's AI and completion) the
+    // test host's sessions, shared with terminal.spec; in one lane either way they met what they
+    // share there (the 3.1.1 gate, moved to the docker lane: terminal.spec opened their session).
+    // Each sets the stand-in model before it asks, the others for a moment only and put it back.
+    const accepted = new Set(['ai']);
+    const dir = join(root, 'tests');
+    const wrong: string[] = [];
+    for (const [name, { api, page }] of Object.entries(settings)) {
+      const writes = [`'PUT', '${api}'`, `'POST', '${api}'`, `'DELETE', '${api}'`, `fetch('${api}', { method: 'PUT'`];
+      const lanes = new Map<string, string[]>();
+      for (const spec of readdirSync(dir).filter((x) => x.endsWith('.spec.ts'))) {
+        const l = laneOf(spec);
+        if (!l || looksOnly[spec]?.includes(name)) continue;
+        const src = readFileSync(join(dir, spec), 'utf8');
+        const onPage = src.includes(`'/${page}'`) && !src.includes(`'**${api}'`);
+        if (writes.some((w) => src.includes(w)) || onPage) lanes.set(l, [...(lanes.get(l) ?? []), spec]);
+      }
+      if (lanes.size > 1 && !accepted.has(name)) wrong.push(`${name}: ${[...lanes].map(([l, s]) => `${l} (${s.join(', ')})`).join(' and ')}`);
+    }
+    expect(wrong, wrong.join('\n')).toEqual([]);
+  });
 });

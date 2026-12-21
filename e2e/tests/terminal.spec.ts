@@ -89,27 +89,32 @@ test('laptop and phone share one session that survives closing the tab', async (
 test("the terminal's font coming after the terminal opened: measured again, no line runs past the right edge (2026-12-10)", async ({ page }) => {
   // As on Windows on a first visit or after an update: IBM Plex Mono comes a moment late, and the
   // stand-in until then (Consolas there) is narrower. Here a narrow stand-in of our own.
+  // Signed in on one page, the terminal on another: the font held only there (a route turns its cache off), and
+  // waited for by nothing but the test (the 3.1.1 gate: held while the sign-in page loaded, its goto never ended).
+  await signIn(page);
+  const hostId = await page.evaluate(async () => ((await (await fetch('/api/hosts')).json()) as { id: number; name: string }[]).find((h) => h.name === 'test-sshd')!.id);
+  const s = await page.evaluate((id) => fetch('/api/terminal/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostId: id, tmux: 'never' }) }).then((r) => r.json() as Promise<{ id: string }>), hostId);
+  const term = await page.context().newPage();
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
-  await page.route('**/ibm-plex-mono-latin-*.woff2', async (route) => (await held, route.continue()));
-  await page.addInitScript(() => {
+  await term.route('**/ibm-plex-mono-latin-*.woff2', async (route) => (await held, route.continue()));
+  await term.addInitScript(() => {
     const style = document.createElement('style');
     style.textContent = "@font-face { font-family: 'Narrow stand-in'; src: local('Liberation Mono'); size-adjust: 80%; } :root { --mono: 'IBM Plex Mono', 'Narrow stand-in', monospace !important; }";
     document.documentElement.appendChild(style);
   });
-  await signIn(page);
-  const hostId = await page.evaluate(async () => ((await (await fetch('/api/hosts')).json()) as { id: number; name: string }[]).find((h) => h.name === 'test-sshd')!.id);
-  const s = await page.evaluate((id) => fetch('/api/terminal/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostId: id, tmux: 'never' }) }).then((r) => r.json() as Promise<{ id: string }>), hostId);
   try {
-    await page.goto(`/#/term/${s.id}`);
-    await expect(screen(page)).toContainText('$');
+    await term.goto(`/#/term/${s.id}`, { waitUntil: 'commit' });
+    await expect(screen(term)).toContainText('$', { timeout: 20_000 });
+    // Still the stand-in when it opened: else this would test nothing.
+    expect(await term.evaluate(() => document.fonts.check('15px "IBM Plex Mono"'))).toBe(false);
     // The font arrives.
     release();
-    await page.evaluate(() => document.fonts.load('15px "IBM Plex Mono"'));
-    await page.waitForTimeout(500);
+    await term.evaluate(() => document.fonts.load('15px "IBM Plex Mono"'));
+    await term.waitForTimeout(500);
     // A line as wide as the shell thinks the terminal is.
-    await type(page, 'clear; printf "%${COLUMNS}s" | tr " " x; echo');
-    const row = page.locator('[data-testid=terminal] .xterm-rows > div').filter({ hasText: /^x{20,}$/ }).first();
+    await type(term, 'clear; printf "%${COLUMNS}s" | tr " " x; echo');
+    const row = term.locator('[data-testid=terminal] .xterm-rows > div').filter({ hasText: /^x{20,}$/ }).first();
     await expect(row).toBeVisible();
     const over = await row.evaluate((r) => {
       const range = document.createRange();
@@ -120,6 +125,7 @@ test("the terminal's font coming after the terminal opened: measured again, no l
     expect(over).toBeLessThanOrEqual(0);
   } finally {
     release();
+    await term.close();
     await page.evaluate((id) => fetch(`/api/terminal/sessions/${id}`, { method: 'DELETE' }), s.id);
   }
 });

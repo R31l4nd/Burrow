@@ -353,33 +353,6 @@ test('a workspace with nothing open, on a phone: "Go to file" and "Files" lead t
   await page.evaluate((id) => fetch(`/api/workspaces/${id}`, { method: 'DELETE' }), own);
 });
 
-test("a group's or All hosts' defaults the form does not show stay when it is saved", async ({ page }) => {
-  // Audit WP-13: a terminal type and an encoding set through the API were dropped.
-  await signIn(page);
-  const api = <T,>(method: string, url: string, body?: unknown) =>
-    page.evaluate(async ([m, u, b]) => {
-      const r = await fetch(u, { method: m, headers: b === undefined ? {} : { 'content-type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) });
-      return (r.status === 204 ? null : await r.json()) as unknown;
-    }, [method, url, body] as const) as Promise<T>;
-  const g = await api<{ id: number }>('POST', '/api/groups', { name: 'Old terminals', parentId: null, defaults: { username: 'alice', term: 'vt100', encoding: 'ISO-8859-1' } });
-  await page.goto(`/#/groups/${g.id}/edit`);
-  await page.getByRole('textbox', { name: 'Name' }).fill('Old terminals, renamed');
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page).toHaveURL(/#\/hosts$/);
-  await expect.poll(async () => (await api<{ id: number; name: string }[]>('GET', '/api/groups')).find((x) => x.id === g.id)?.name).toBe('Old terminals, renamed');
-  const saved = (await api<{ id: number; defaults: Record<string, unknown> }[]>('GET', '/api/groups')).find((x) => x.id === g.id)!;
-  expect(saved.defaults).toMatchObject({ username: 'alice', term: 'vt100', encoding: 'ISO-8859-1' });
-  await api('DELETE', `/api/groups/${g.id}`);
-  // All hosts the same way (put back as it was after).
-  const before = await api<Record<string, unknown>>('GET', '/api/host-defaults');
-  await api('PUT', '/api/host-defaults', { ...before, term: 'xterm-direct' });
-  await page.goto('/#/settings/hosts');
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Saved for every host.')).toBeVisible();
-  expect((await api<Record<string, unknown>>('GET', '/api/host-defaults')).term).toBe('xterm-direct');
-  await api('PUT', '/api/host-defaults', before);
-});
-
 test('a sign-in setting changed while its save is on its way stays changed and unsaved', async ({ page }) => {
   // Audit WC-07: the answer marked what was typed meanwhile as saved.
   await signIn(page);

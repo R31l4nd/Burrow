@@ -1859,6 +1859,7 @@
   "analyze.askOld": "Made before questions could be asked: analyse again to ask about it.",
   "analyze.askMax": "{n} {n:question|questions} asked: analyse again to ask more.",
   "help.analyze": "The lines go to the language model set in Settings -> AI. Burrow first groups repeated lines, puts errors first and masks passwords, tokens and e-mail addresses (and IP addresses when the model is not on your network). Pin lines to send just those.",
+  "help.analyzeDeep": "Sends the same lines, grouped and with secrets masked, to {deep} with the Claude key from Settings -> AI, instead of {model}. A larger model: it looks further for the cause, takes longer and costs more, at Anthropic's prices (the prices in Settings are for {model}, so no cost is said for it). Only this analysis: the box is not kept.",
   "alerts.title": "Alerts",
   "alerts.none": "No alerts. Crashes, out-of-memory kills, unhealthy containers and restart loops show up here.",
   "alerts.new": "new",

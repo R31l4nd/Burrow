@@ -7,7 +7,9 @@
   // The questions asked further on an analysis, each with its answer
   // (report 0a86b2): in the analysis dialog and on the Reports page.
   // Without prices: the tokens alone.
-  let { thread, prices = { input: null, output: null, currency: 'USD' }, hostId = null }: { thread: Analysis[]; prices?: AiPrices; hostId?: number | null } = $props();
+  // The prices are the usual model's (Settings -> AI): an answer by another (a deeper analysis) says its tokens only.
+  let { thread, prices = { input: null, output: null, currency: 'USD' }, model = null, hostId = null }: { thread: Analysis[]; prices?: AiPrices; model?: string | null; hostId?: number | null } = $props();
+  const pricesFor = (provider: string): AiPrices => (model === null || provider === model ? prices : { input: null, output: null, currency: prices.currency });
 </script>
 
 {#each thread as q (q.id)}
@@ -20,7 +22,7 @@
       <p class="dim small" role="status">{t('analyze.askThinking')}</p>
     {/if}
     {#if q.status === 'failed' && q.error}<p class="alert error small">{q.error}</p>{/if}
-    {#if q.status !== 'running'}<p class="dim small">{t('analyze.by', { provider: q.provider })}{#if q.tokens}{` | ${usageText(q.tokens, prices)}`}{/if}</p>{/if}
+    {#if q.status !== 'running'}<p class="dim small">{t('analyze.by', { provider: q.provider })}{#if q.tokens}{` | ${usageText(q.tokens, pricesFor(q.provider))}`}{/if}</p>{/if}
   </div>
 {/each}
 

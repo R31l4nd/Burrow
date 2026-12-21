@@ -227,6 +227,9 @@ describe('which provider answers', () => {
       await setupAdmin(t);
       const put = (s: object) => t.json('PUT', '/api/settings/ai', { provider: 'openai', ollama: { url: 'http://ollama:11434', model: '' }, anthropic: { model: 'claude-x' }, openai: { url: 'https://llm.example.com/v1', model: 'gpt-x', apiKey: 'sk-o' }, ...s });
       await put({});
+      // The dialog names both: the usual model, and the deeper one only with a Claude key (report b0f45a).
+      const options = () => t.json<{ model: string | null; deep: boolean; deepModel: string | null }>('GET', '/api/ai/analyze/options');
+      expect(await options()).toMatchObject({ model: 'openai:gpt-x', deep: false, deepModel: null });
       expect(streamerFor(t.ctx)).toMatchObject({ id: 'openai', model: 'gpt-x', external: true });
       expect(streamerFor(t.ctx, true)).toBeNull();
       expect(deepAvailable(t.ctx)).toBe(false);
@@ -235,6 +238,7 @@ describe('which provider answers', () => {
 
       await put({ anthropic: { model: 'claude-x', apiKey: 'sk-a' } });
       expect(deepAvailable(t.ctx)).toBe(true);
+      expect(await options()).toMatchObject({ model: 'openai:gpt-x', deep: true, deepModel: 'anthropic:claude-x' });
       const deep = streamerFor(t.ctx, true)!;
       expect(deep).toMatchObject({ id: 'anthropic', model: 'claude-x', external: true });
       expect(probeProvider(t.ctx, 'anthropic')).toMatchObject({ id: 'anthropic' });

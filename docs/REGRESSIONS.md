@@ -232,7 +232,7 @@ sizes of workspace-sizes.spec.ts.
 | 2026-10-06 audit BE-25 | Alerts about a log file could not be muted | `server/test/integration/alerts.test.ts :: a pattern in a container's log file, and in a file on the host for a rule on the whole host` |
 | 2026-10-06 audit WP-05, WP-06, WP-18 | Editing a schedule switched it on, moved it from UTC, widened its hosts; no channels meant all | `e2e/tests/workspace-reports.spec.ts :: a schedule opened and saved keeps what it had: off, UTC, its hosts; none of the channels is refused` |
 | 2026-10-06 audit WC-09 | A maintenance window saved in UTC moved to the browser's zone on the next save | `e2e/tests/workspace-buttons.spec.ts :: a maintenance window saved in UTC stays in UTC when something else is changed` |
-| 2026-10-06 audit WP-13 | Saving a group or All hosts dropped defaults the form does not show (terminal type, encoding) | `e2e/tests/workspace-failures.spec.ts :: a group's or All hosts' defaults the form does not show stay when it is saved` |
+| 2026-10-06 audit WP-13 | Saving a group or All hosts dropped defaults the form does not show (terminal type, encoding) | `e2e/tests/workspace-crud.spec.ts :: a group's or All hosts' defaults the form does not show stay when it is saved` |
 | 2026-10-06 audit WC-07 | SSO settings changed while a save was on its way were marked saved | `e2e/tests/workspace-failures.spec.ts :: a sign-in setting changed while its save is on its way stays changed and unsaved` |
 | 2026-10-06 audit WC-08 | AI settings changed while a save was on its way were written over | `e2e/tests/workspace-failures.spec.ts :: an AI setting changed while its save is on its way stays changed and unsaved` |
 | 2026-10-06 audit WC-19 | Two WireGuard hosts ticked before the phone answered: the first was lost | `e2e/tests/workspace-android.spec.ts :: WireGuard in the app: two hosts ticked before the phone answered both go through the tunnel` |
@@ -1031,6 +1031,8 @@ sizes of workspace-sizes.spec.ts.
 | 2026-12-15 audit | A deleted host left its report rules, so a new host that got its id was read under them | `server/test/unit/scheduled-commands.test.ts :: leaves the schedules, the reports and the wake relays: a new host given its id is no target of theirs` |
 | 2026-12-15 gate | The terminal's connection was made anew with every look for sessions waiting for you: a session that could not open tried again and again | `e2e/tests/terminal.spec.ts :: a session the server cannot open: its reason said with Try again, no reconnecting for ever (A3-WEB-02)` |
 | 2026-12-15 gate | A report finished before the page was opened came back in the busy pill with each load, over the page | `web/src/lib/activity.test.ts :: one finished before this page first looked is not brought back by each load; one that finishes while it looks is (the 3.0 gate)` |
+| report b5e092 | Release notes as Dozzle writes them showed "&nbsp;" and "<samp>" as text and put the items of a list in a list beside them | `web/src/lib/markdown.test.ts :: release notes as Dozzle writes them (changelogithub): spaces not shown as &nbsp;, <samp> as code, a list in a list (report b5e092)` |
+| report b0f45a | The analysis' "Deeper analysis with Claude" did not say what it does: which model, with which key, what it costs, and the cost said for it was worked out with the other model's prices | `server/test/unit/ai-providers.test.ts :: streams from the configured one, or from Claude for a deeper look; a key is needed for Claude` |
 
 ## Retired
 

@@ -137,22 +137,6 @@ test('a command on several hosts at once, from the hosts page', async ({ page })
   await expect(page.getByText('adhoc-42').first()).toBeVisible({ timeout: 30_000 });
 });
 
-test('an app that is watched shows whether it is up', async ({ page }) => {
-  await signIn(page);
-  // The stand-in app server of the apps test, reachable from Burrow.
-  const url = `${process.env.APPS_BASE ?? 'http://localhost:8191'}/app-ok?uptime=1`;
-  const app = await page.evaluate(async (u) => {
-    const r = await fetch('/api/apps', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Uptime probe', url: u, monitor: true }) });
-    return (await r.json()) as { id: number; up: boolean | null };
-  }, url);
-  expect(app.up).toBe(true);
-  await page.goto('/#/apps');
-  const tile = page.locator('.tile-wrap', { hasText: 'Uptime probe' }).first();
-  await expect(tile.getByTestId('app-state')).toHaveText('100%');
-  await lookAt(page, 'apps-uptime');
-  await page.evaluate(async (id) => void (await fetch(`/api/apps/${id}`, { method: 'DELETE' })), app.id);
-});
-
 test('Settings -> Backups: one made now, and the newest downloaded', async ({ page }) => {
   // Reported (445f22): no way to make a backup now or to download one.
   await signIn(page);

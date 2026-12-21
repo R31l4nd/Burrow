@@ -45,6 +45,17 @@ export function localPicture(dir: string, src: string): string | null {
 
 const unesc = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
+// An entity GitHub shows as its character (report b5e092: "&nbsp;" was shown as written). Text is
+// escaped by now, so it reads "&amp;nbsp;"; what comes back is escaped again, never a tag.
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", hellip: '\u2026', mdash: '\u2014', ndash: '\u2013', middot: '\u00b7', copy: '\u00a9', reg: '\u00ae', trade: '\u2122', times: '\u00d7', rarr: '\u2192', larr: '\u2190', laquo: '\u00ab', raquo: '\u00bb' };
+const entities = (s: string) =>
+  s.replace(/&amp;(#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});/gi, (whole, e: string) => {
+    if (e.toLowerCase() === 'nbsp') return '&nbsp;';
+    const n = e[0] === '#' ? (e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : null;
+    const ch = n === null ? NAMED[e.toLowerCase()] : n > 31 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : undefined;
+    return ch === undefined ? whole : esc(ch);
+  });
+
 const link = (href: string, text: string) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
 
 function inline(s: string, o: MarkdownOptions): string {
@@ -75,7 +86,7 @@ function inline(s: string, o: MarkdownOptions): string {
     };
     out = out
       .replace(/&lt;!--[\s\S]*?--&gt;/g, '')
-      .replace(/&lt;code&gt;([\s\S]*?)&lt;\/code&gt;/g, (_m, c: string) => `\uE000${codes.push(`<code>${c}</code>`) - 1}\uE000`)
+      .replace(/&lt;(code|samp|kbd|tt)&gt;([\s\S]*?)&lt;\/\1&gt;/g, (_m, _t: string, c: string) => `\uE000${codes.push(`<code>${entities(c)}</code>`) - 1}\uE000`)
       .replace(/&lt;(b|strong)&gt;([\s\S]*?)&lt;\/\1&gt;/g, '<strong>$2</strong>')
       .replace(/&lt;(i|em)&gt;([\s\S]*?)&lt;\/\1&gt;/g, '<em>$2</em>')
       .replace(/\s*&lt;br\s*\/?&gt;\s*/g, '<br>');
@@ -106,6 +117,8 @@ function inline(s: string, o: MarkdownOptions): string {
     out = out.replace(new RegExp(`!\\[([^\\]]*)\\]\\(([^\\s)\\uE000\\uE001]+)${title}\\)`, 'g'), (m, alt: string, href: string) => picture(href, alt, m));
     out = out.replace(new RegExp(`\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)\\uE000\\uE001]+)${title}\\)`, 'g'), (_m, text: string, href: string) => keep(link(href, text)));
     out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)\uE000\uE001]+[^\s<).,;:!?\uE000\uE001])/g, (_m, pre: string, href: string) => pre + keep(link(href, href)));
+    // Last: a tag written as an entity ("&lt;b&gt;") stays text.
+    out = entities(out);
   }
   // Emphasis around the kept-aside links, never inside an address (a_b_ in a URL).
   out = out
@@ -118,12 +131,13 @@ function inline(s: string, o: MarkdownOptions): string {
 
 export function markdownToHtml(md: string, o: MarkdownOptions = {}): string {
   const out: string[] = [];
-  let list: 'ul' | 'ol' | null = null;
+  // Open lists, the outermost first, each with the indent of its items: an item indented further
+  // starts a list inside the one before it, as GitHub shows it (report b5e092: they were one list).
+  const lists: { kind: 'ul' | 'ol'; indent: number }[] = [];
   let code: string[] | null = null;
   let quote: string[] = [];
   const closeList = () => {
-    if (list) out.push(`</${list}>`);
-    list = null;
+    while (lists.length) out.push(`</li></${lists.pop()!.kind}>`);
   };
   const closeQuote = () => {
     if (quote.length) out.push(`<blockquote>${quote.map((q) => `<p>${q}</p>`).join('')}</blockquote>`);
@@ -207,17 +221,21 @@ export function markdownToHtml(md: string, o: MarkdownOptions = {}): string {
       closeList();
       continue;
     }
-    const li = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(line);
+    const li = /^(\s*)(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(line);
     if (li) {
-      const kind = li[1] ? 'ul' : 'ol';
-      if (list !== kind) {
-        closeList();
+      const kind = li[2] ? 'ul' : 'ol';
+      const indent = li[1]!.replace(/\t/g, '    ').length;
+      while (lists.length && indent < lists.at(-1)!.indent) out.push(`</li></${lists.pop()!.kind}>`);
+      const top = lists.at(-1);
+      if (top && indent < top.indent + 2 && top.kind === kind) out.push('</li>');
+      else {
+        if (top && indent < top.indent + 2) out.push(`</li></${lists.pop()!.kind}>`);
         // A numbered list taken up again after a code block goes on from its number (it started at
         // 1 after each command of an analysis, report a7532e).
-        out.push(kind === 'ol' && li[2] !== '1' ? `<ol start="${Number(li[2])}">` : `<${kind}>`);
-        list = kind;
+        out.push(kind === 'ol' && li[3] !== '1' ? `<ol start="${Number(li[3])}">` : `<${kind}>`);
+        lists.push({ kind, indent });
       }
-      out.push(`<li>${inline(li[3]!, o)}</li>`);
+      out.push(`<li>${inline(li[4]!, o)}`);
       continue;
     }
     closeList();

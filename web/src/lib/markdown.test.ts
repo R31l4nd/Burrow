@@ -82,7 +82,7 @@ describe('markdownToHtml', () => {
     expect(html.match(/<a /g)).toHaveLength(1);
     expect(html).toContain('<br><em>Join us</em><br>');
     expect(html).toContain('<strong>bold too</strong>');
-    expect(html).toContain('<code>a &amp;lt; b</code><br>next line');
+    expect(html).toContain('<code>a &lt; b</code><br>next line');
     expect(html).toContain('<h3>Changelog</h3>');
     expect(html).toContain('bad');
     expect(html).toContain('kept text');
@@ -96,6 +96,34 @@ describe('markdownToHtml', () => {
     expect(markdownToHtml('<https://example.com>\n- one', { links: true })).toContain('<ul><li>one</li></ul>');
     // A model's answer (no links asked): every tag stays text, as written.
     expect(markdownToHtml('<b>x</b><br>')).toBe('<p>&lt;b&gt;x&lt;/b&gt;&lt;br&gt;</p>');
+  });
+
+  it('release notes as Dozzle writes them (changelogithub): spaces not shown as &nbsp;, <samp> as code, a list in a list (report b5e092)', () => {
+    const notes = [
+      '### &nbsp;&nbsp;&nbsp;\u{1f680} Features',
+      '',
+      '- **i18n**: Add Swedish (sv) translation &nbsp;-&nbsp; by @0xNorin in https://github.com/amir20/dozzle/issues/5845 [<samp>(49fb8)</samp>](https://github.com/amir20/dozzle/commit/49fb8aa)',
+      '- **agent**:',
+      '  - Resend notification config &nbsp;-&nbsp; by @amir20 [<samp>(746ba)</samp>](https://github.com/amir20/dozzle/commit/746baa)',
+      '  - Also <kbd>Ctrl</kbd> &amp; 5 &lt; 6 &#8594; done',
+      '- Last',
+      '',
+      '1. one',
+      '   - inside',
+      '2. two',
+    ].join('\n');
+    const html = markdownToHtml(notes, { links: true, image: () => null });
+    expect(html).not.toMatch(/&amp;(nbsp|amp|lt|#\d+);|&lt;\/?(samp|kbd)/);
+    expect(html).toContain('<h4>&nbsp;&nbsp;&nbsp;\u{1f680} Features</h4>');
+    expect(html).toContain('translation &nbsp;-&nbsp; by');
+    expect(html).toContain('<a href="https://github.com/amir20/dozzle/commit/49fb8aa" target="_blank" rel="noopener noreferrer"><code>(49fb8)</code></a>');
+    expect(html).toContain('Also <code>Ctrl</code> &amp; 5 &lt; 6 \u2192 done');
+    // The sub-list inside its item, as GitHub shows it; the list after it goes on.
+    expect(html).toContain('<ul><li><strong>i18n</strong>');
+    expect(html).toContain('<li><strong>agent</strong>:<ul><li>Resend notification config');
+    expect(html).toContain('done</li></ul></li><li>Last</li></ul><ol><li>one<ul><li>inside</li></ul></li><li>two</li></ol>');
+    // A model's answer (no links asked): written as it came.
+    expect(markdownToHtml('a&nbsp;b')).toBe('<p>a&amp;nbsp;b</p>');
   });
 
   it("the editor's preview: a picture next to the file shown from the host, no link around it; one it cannot place stays as written", () => {

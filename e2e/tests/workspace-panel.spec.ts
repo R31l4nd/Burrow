@@ -38,6 +38,13 @@ async function type(page: Page, text: string) {
   await page.keyboard.press('Enter');
 }
 
+/** This spec's sessions: those on the real Docker's host. Other lanes' terminals run beside it on other hosts; counted or deleted here, they made either side fail. */
+async function ownSessions(page: Page): Promise<{ id: string; mode: string; hostId: number }[]> {
+  const hosts = await api<{ id: number; address: string }[]>(page, 'GET', '/api/hosts');
+  const ids = new Set(hosts.filter((x) => x.address === DOCKER_HOST).map((x) => x.id));
+  return (await api<{ id: string; mode: string; hostId: number }[]>(page, 'GET', '/api/terminal/sessions')).filter((x) => ids.has(x.hostId));
+}
+
 /** The host on the real Docker, and a compose stack of one container in DIR. */
 async function stackHost(page: Page): Promise<number> {
   const hosts = await api<{ id: number; address: string }[]>(page, 'GET', '/api/hosts');
@@ -68,7 +75,7 @@ test('workspace panel: a terminal in the folder, its stack logs picked by itself
   await signIn(page);
   const hostId = await stackHost(page);
   const ws = await api<{ id: number }>(page, 'POST', '/api/workspaces', { hostId, root: DIR });
-  const ids = async () => (await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')).map((x) => x.id);
+  const ids = async () => (await ownSessions(page)).map((x) => x.id);
   const had = await ids();
   const before = had.length;
 
@@ -102,31 +109,31 @@ test('workspace panel: a terminal in the folder, its stack logs picked by itself
   await expect(screen(page)).not.toContainText('panel-42');
   await page.getByTestId('panel-session').first().click();
   await expect(screen(page)).toContainText('panel-42');
-  expect((await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')).length).toBe(before + 2);
+  expect((await ownSessions(page)).length).toBe(before + 2);
   await page.getByTestId('panel-session').nth(1).click();
   await page.getByTestId('panel-term-close').click();
   await expect(page.getByTestId('panel-session')).toHaveCount(0);
   await expect(screen(page)).toContainText('panel-42');
-  await expect.poll(async () => (await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')).length).toBe(before + 1);
+  await expect.poll(async () => (await ownSessions(page)).length).toBe(before + 1);
   expect((await asked()).some((q) => q.includes('Close session'))).toBe(true);
   // Another way, as the terminal page's + offers it (report 776450): a right click (a long press on a phone), then without tmux.
-  const hadIds = new Set((await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')).map((s) => s.id));
+  const hadIds = new Set((await ownSessions(page)).map((s) => s.id));
   await page.getByTestId('panel-term-add').click({ button: 'right' });
   await expect(page.getByTestId('panel-new-ways')).toBeVisible();
   await lookAt(page, 'desktop-panel-new');
   await page.getByTestId('panel-new-tmux').click();
   await expect(page.getByTestId('panel-session')).toHaveCount(2);
-  const made = (await api<{ id: string; mode: string }[]>(page, 'GET', '/api/terminal/sessions')).filter((s) => !hadIds.has(s.id));
+  const made = (await ownSessions(page)).filter((s) => !hadIds.has(s.id));
   expect(made.map((s) => s.mode)).toEqual(['tmux']);
   await page.getByTestId('panel-term-close').click();
   await expect(page.getByTestId('panel-session')).toHaveCount(0);
   // Without tmux, and the default way: each starts its own session.
   for (const [way, mode] of [['Without tmux (ends when it closes)', 'memory'], ['New session', null]] as const) {
-    const seen = new Set((await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')).map((s) => s.id));
+    const seen = new Set((await ownSessions(page)).map((s) => s.id));
     await page.getByTestId('panel-term-add').click({ button: 'right' });
     await page.getByTestId('panel-new-ways').getByRole('button', { name: way, exact: true }).click();
     await expect(page.getByTestId('panel-session')).toHaveCount(2);
-    const fresh = (await api<{ id: string; mode: string }[]>(page, 'GET', '/api/terminal/sessions')).filter((s) => !seen.has(s.id));
+    const fresh = (await ownSessions(page)).filter((s) => !seen.has(s.id));
     expect(fresh).toHaveLength(1);
     if (mode) expect(fresh[0]!.mode).toBe(mode);
     await page.getByTestId('panel-term-close').click();
@@ -189,7 +196,7 @@ test('workspace panel: a terminal in the folder, its stack logs picked by itself
   // The last one closed: the panel offers a new one.
   await page.getByTestId('panel-term-close').click();
   await expect(page.getByTestId('panel-term-new')).toBeVisible();
-  await expect.poll(async () => (await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')).length).toBe(before);
+  await expect.poll(async () => (await ownSessions(page)).length).toBe(before);
   await page.getByTestId('panel-term-new').click();
   await expect(screen(page)).toContainText('$', { timeout: 20_000 });
 
@@ -280,7 +287,7 @@ test('workspace panel: the list of sessions could not be read: said with Try aga
   await signIn(page);
   const hostId = await stackHost(page);
   const ws = await api<{ id: number }>(page, 'POST', '/api/workspaces', { hostId, root: DIR });
-  const before = (await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')).map((x) => x.id);
+  const before = (await ownSessions(page)).map((x) => x.id);
   let fail = true;
   let posts = 0;
   await page.route('**/api/terminal/sessions', (r) => {
@@ -298,7 +305,7 @@ test('workspace panel: the list of sessions could not be read: said with Try aga
   await expect(panel(page).getByText('Sessions not read.')).toHaveCount(0);
   await page.unroute('**/api/terminal/sessions');
   await page.getByTestId('panel-toggle').click();
-  for (const x of await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')) if (!before.includes(x.id)) await api(page, 'DELETE', `/api/terminal/sessions/${x.id}`);
+  for (const x of await ownSessions(page)) if (!before.includes(x.id)) await api(page, 'DELETE', `/api/terminal/sessions/${x.id}`);
   await api(page, 'DELETE', `/api/workspaces/${ws.id}`);
 });
 
@@ -306,7 +313,7 @@ test('stack panel on a low phone screen: the sessions already running scroll in 
   test.setTimeout(120_000);
   await signIn(page);
   const hostId = await stackHost(page);
-  const had = (await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')).map((x) => x.id);
+  const had = (await ownSessions(page)).map((x) => x.id);
   // More running than the panel's height shows.
   const made: string[] = [];
   for (let i = 0; i < 5; i++) made.push((await api<{ id: string }>(page, 'POST', '/api/terminal/sessions', { hostId, cwd: '/tmp' })).id);
@@ -335,7 +342,7 @@ test('stack panel on a low phone screen: the sessions already running scroll in 
   await expect.poll(async () => (await api<{ id: string; rows: number }[]>(page, 'GET', '/api/terminal/sessions')).find((s) => s.id === made[made.length - 1])?.rows, { timeout: 10_000 }).toBe(shown);
   await expect(screen(phone)).toContainText('$', { timeout: 20_000 });
   await phoneCtx.close();
-  for (const s of await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')) if (!had.includes(s.id)) await api(page, 'DELETE', `/api/terminal/sessions/${s.id}`);
+  for (const s of await ownSessions(page)) if (!had.includes(s.id)) await api(page, 'DELETE', `/api/terminal/sessions/${s.id}`);
 });
 
 test('stack panel: docked over the page, a terminal in the stack folder, its containers logs; on a phone too', async ({ page, browser }) => {
@@ -343,7 +350,7 @@ test('stack panel: docked over the page, a terminal in the stack folder, its con
   await sayYes(page);
   await signIn(page);
   const hostId = await stackHost(page);
-  const had = (await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')).map((x) => x.id);
+  const had = (await ownSessions(page)).map((x) => x.id);
   await page.goto(`/#/stacks/${hostId}/${PROJECT}`);
   await expect(page.getByRole('heading', { name: PROJECT })).toBeVisible();
   await page.getByTestId('panel-toggle').click();
@@ -456,7 +463,7 @@ test('stack panel: docked over the page, a terminal in the stack folder, its con
   await lookAt(phone, 'phone-stack-panel-logs');
   await phoneCtx.close();
 
-  for (const s of await api<{ id: string }[]>(page, 'GET', '/api/terminal/sessions')) if (!had.includes(s.id)) await api(page, 'DELETE', `/api/terminal/sessions/${s.id}`);
+  for (const s of await ownSessions(page)) if (!had.includes(s.id)) await api(page, 'DELETE', `/api/terminal/sessions/${s.id}`);
   // Left as it was: the stack stopped, its folder gone.
   await api(page, 'POST', '/api/snippets/run', { hostIds: [hostId], command: `cd ${DIR} && docker compose -p ${PROJECT} down -v 2>&1; rm -rf ${DIR}` });
 });

@@ -15,6 +15,7 @@
   import { dateTime, locale, t } from '../lib/i18n/index.svelte.js';
   import AnalysisAnswer from './AnalysisAnswer.svelte';
   import AnalysisThread from './AnalysisThread.svelte';
+  import HelpTip from './HelpTip.svelte';
   import Dialog from './Dialog.svelte';
 
   // "Ask AI about this file" (report 76bcda): the lines chosen in the editor,
@@ -42,7 +43,7 @@
   let viewing = $state<number | null>(null);
   let history = $state<Analysis[]>([]);
   let historyError = $state('');
-  let options = $state<{ available: boolean; deep: boolean; prices: AiPrices; model: string | null } | null>(null);
+  let options = $state<{ available: boolean; deep: boolean; deepModel?: string | null; prices: AiPrices; model: string | null } | null>(null);
   let optionsError = $state('');
   let following = 0;
   // Gone from the page (Back, a link) while open: no longer followed, its polling stops (audit 2026-10-30).
@@ -123,7 +124,7 @@
     }
     scope = part?.chosen ? 'chosen' : 'whole';
     optionsError = '';
-    get<{ available: boolean; deep: boolean; prices: AiPrices; model: string | null }>('/api/ai/analyze/options').then(
+    get<{ available: boolean; deep: boolean; deepModel?: string | null; prices: AiPrices; model: string | null }>('/api/ai/analyze/options').then(
       (o) => (options = o),
       (err: unknown) => (optionsError = errorMessage(err)),
     );
@@ -221,9 +222,9 @@
         <span>{t('fileAsk.question')}</span>
         <textarea rows="3" maxlength="2000" placeholder={t('fileAsk.placeholder')} bind:value={question} onkeydown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (e.preventDefault(), void run())} data-testid="file-ask-question"></textarea>
       </label>
-      {#if options?.deep}<label class="check"><input type="checkbox" bind:checked={deep} /> {t('fileAsk.deep')}</label>{/if}
+      {#if options?.deep}<div class="row"><label class="check"><input type="checkbox" bind:checked={deep} /> {t('fileAsk.deep')}</label><HelpTip text={t('help.analyzeDeep', { deep: options.deepModel ?? 'Claude', model: options.model ?? t('analyze.theModel') })} /></div>{/if}
       <!-- What goes where, before anything is sent. -->
-      <p class="help small" data-testid="file-ask-sends">{t('fileAsk.sends', { part: sendsPart, name, model: deep ? 'Claude' : (options?.model ?? t('analyze.theModel')) })}</p>
+      <p class="help small" data-testid="file-ask-sends">{t('fileAsk.sends', { part: sendsPart, name, model: deep ? (options?.deepModel ?? 'Claude') : (options?.model ?? t('analyze.theModel')) })}</p>
     {:else}
       <p class="q small" data-testid="file-ask-asked"><span class="dim">{t('ai.youAsked')}</span> {question}</p>
     {/if}
@@ -231,8 +232,8 @@
     {#if error}<p class="alert error small">{error}</p>{/if}
     {#if answer}
       <AnalysisAnswer text={answer} testid="file-ask-answer" {hostId} />
-      {#if !running || thread.length}<p class="dim small">{t('analyze.by', { provider })}{#if tokens && options}{` | ${usageText(tokens, options.prices)}`}{/if}</p>{/if}
-      <AnalysisThread {thread} prices={options?.prices} {hostId} />
+      {#if !running || thread.length}<p class="dim small">{t('analyze.by', { provider })}{#if tokens && options}{` | ${usageText(tokens, provider === options.model ? options.prices : { ...options.prices, input: null, output: null })}`}{/if}</p>{/if}
+      <AnalysisThread {thread} prices={options?.prices} model={options?.model ?? null} {hostId} />
       {#if canAsk && !running}
         <form class="stack ask" onsubmit={(e) => (e.preventDefault(), void ask())}>
           <label class="field">

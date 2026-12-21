@@ -3,7 +3,7 @@
 # mount this machine's Docker socket and start a few throwaway containers
 # (label com.docker.compose.project=burrowtest). The phase 8 tests also run
 # docker compose on it, for stacks of their own (burrowtest-*) only.
-FROM docker:29-cli@sha256:eade43d42d61395f3378ab33afb671f8f31cdc1429a525341911346348173c35 AS cli
+FROM docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS cli
 
 FROM burrow-test-sshd
 # Which of Burrow's images this is: an untagged one left behind by a build is found by it (scripts/gate.sh, leftovers).

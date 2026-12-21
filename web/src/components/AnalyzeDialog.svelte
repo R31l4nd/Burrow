@@ -50,10 +50,13 @@
   // What the answer used, and the prices to say what that cost.
   let tokens = $state<Analysis['tokens']>(null);
   let prices = $state<AiPrices>({ input: null, output: null, currency: 'USD' });
+  const NO_PRICES: AiPrices = { input: null, output: null, currency: 'USD' };
   // The model the lines go to (provider:model), named before anything is sent.
   let model = $state<string | null>(null);
-  get<{ prices: AiPrices; model?: string | null }>('/api/ai/analyze/options').then(
-    (o) => ((prices = o.prices), (model = o.model ?? null)),
+  // The one a deeper analysis goes to (Claude with its own key), named in the box's help (report b0f45a).
+  let deepModel = $state<string | null>(null);
+  get<{ prices: AiPrices; model?: string | null; deepModel?: string | null }>('/api/ai/analyze/options').then(
+    (o) => ((prices = o.prices), (model = o.model ?? null), (deepModel = o.deepModel ?? null)),
     () => {},
   );
   let started = false;
@@ -265,13 +268,13 @@
         {:else}
           <p class="small">{t('analyze.shown', { n: shown.length })}</p>
         {/if}
-        {#if deepAvailable}<label class="check"><input type="checkbox" bind:checked={deep} /> {t('analyze.deep')}</label>{/if}
+        {#if deepAvailable}<div class="row" data-testid="analyze-deep-row"><label class="check"><input type="checkbox" bind:checked={deep} data-testid="analyze-deep" /> {t('analyze.deep')}</label><HelpTip text={t('help.analyzeDeep', { deep: deepModel ?? 'Claude', model: model ?? t('analyze.theModel') })} /></div>{/if}
       </fieldset>
     {/if}
     {#if !modelAvailable}<p class="small">{t('analyze.noModel')}</p>
     {:else if !answer && !running}
       <!-- What goes where, before Analyse is tapped (A3-WEB-07: a link may have opened this). -->
-      <p class="small" data-testid="analyze-sends">{t('analyze.sends', { n: scope === 'pinned' && pinned.length ? pinned.length : shown.length, sources: names, model: deep ? 'Claude' : (model ?? t('analyze.theModel')) })}</p>
+      <p class="small" data-testid="analyze-sends">{t('analyze.sends', { n: scope === 'pinned' && pinned.length ? pinned.length : shown.length, sources: names, model: deep ? (deepModel ?? 'Claude') : (model ?? t('analyze.theModel')) })}</p>
     {/if}
     {#if !answer && !running}
       <div class="elsewhere" data-testid="analyze-elsewhere">
@@ -288,8 +291,8 @@
     {#if error}<p class="alert error small">{error}</p>{/if}
     {#if answer}
       <AnalysisAnswer text={answer} testid="analysis" hostId={oneHost} />
-      {#if !running || thread.length}<p class="dim small" data-testid="analysis-by">{t('analyze.by', { provider })}{#if tokens}{` | ${usageText(tokens, prices)}`}{/if}</p>{/if}
-      <AnalysisThread {thread} {prices} hostId={oneHost} />
+      {#if !running || thread.length}<p class="dim small" data-testid="analysis-by">{t('analyze.by', { provider })}{#if tokens}{` | ${usageText(tokens, provider === model ? prices : NO_PRICES)}`}{/if}</p>{/if}
+      <AnalysisThread {thread} {prices} {model} hostId={oneHost} />
       {#if canAsk && !running}
         <form class="stack ask" onsubmit={(e) => (e.preventDefault(), void ask())}>
           <label class="field">
