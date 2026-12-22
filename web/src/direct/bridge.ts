@@ -1,4 +1,5 @@
 import type { DirectCache, PathEntry } from '@burrow/shared';
+import type { TunnelState } from '../lib/android.js';
 import { PortBridge, type Port } from '../lib/port.js';
 
 // The direct route's page talks only to the app (`BurrowDirect`, injected
@@ -53,6 +54,11 @@ class DirectBridge extends PortBridge {
   forwards = () => this.call<Forwarding[]>('forwards');
   stopForward = (forwardId: string) => this.call('stopForward', { forwardId });
   openForward = (forwardId: string, https = false) => this.call('openForward', { forwardId, https });
+  /** Saved tunnels running on this phone (3.2); changes follow as "tunnels". */
+  tunnels = () => this.call<TunnelState[]>('tunnels');
+  tunnelStart = (id: number) => this.call<{ state: TunnelState['state']; message: string | null; localPort: number }>('tunnelStart', { id });
+  tunnelStop = (id: number) => this.call('tunnelStop', { id });
+  tunnelOpen = (id: number) => this.call('tunnelOpen', { id });
   /** Keep this session (and the app's WireGuard under it) open when the app is out of sight. */
   keepAlive = (sessionId: string, on: boolean) => this.call('keepAlive', { sessionId, on });
   exec = (sessionId: string, script: string, cwd: string | null) => this.call<{ stdout: string }>('exec', { sessionId, script, cwd });

@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { cookieName, liveSessions, pruneSessions, resolveSession } from './auth/sessions.js';
 import { registerDirectRoutes } from './android/direct.js';
+import { registerTunnelRoutes } from './android/tunnels.js';
 import { ContainerHistory } from './docker/history.js';
 import { DockerMonitor } from './docker/monitor.js';
 import { registerDockerRoutes, SessionSockets } from './docker/routes.js';
@@ -409,6 +410,7 @@ export async function buildApp(deps: AppDeps): Promise<BurrowApp> {
   registerAppRoutes(app, ctx, files, frames, deps.fetch, uptime);
   registerAndroidRoutes(app, ctx, SERVER_VERSION, deps.fetch);
   registerDirectRoutes(app, ctx);
+  registerTunnelRoutes(app, ctx);
   const docker = new DockerMonitor(ctx, files);
   // Kept CPU and memory per container (report 428102); the list starts with its last hour.
   const containerHistory = new ContainerHistory(ctx, (id) => docker.recent(id, 60_000, true, true), jobs);

@@ -14,7 +14,7 @@
   import { targetKey, type LogFile } from '@burrow/shared';
   import { loadSessions } from '../lib/sessions.svelte.js';
   import { toast, inBackground } from '../lib/ui.svelte.js';
-  import { checkOf, loadUpdates, updates } from '../lib/updates.svelte.js';
+  import { checkOf, checkUpdates, loadUpdates, updates } from '../lib/updates.svelte.js';
   import LogView from '../components/LogView.svelte';
   import HistoryChart from '../components/HistoryChart.svelte';
   import { data, loadAll } from '../lib/data.svelte.js';
@@ -86,6 +86,25 @@
     if (!admin) return go(to(`/stacks/${hostId}/${encodeURIComponent(c.project)}`, { update: '1', service: c.service }));
     updateAsk = true;
   }
+  // Its image checked for a newer one from here, the answer said here (report 92c7e3: only a
+  // whole stack or every host could be checked). A check that failed says why, never "none".
+  async function checkHere() {
+    if (!c) return;
+    const image = c.image;
+    busy = 'check';
+    try {
+      await checkUpdates([hostId], [image]);
+      const r = checkOf(hostId, image);
+      if (r?.status === 'update') toast(t('updates.oneFound', { image }));
+      else if (!r || r.status === 'unknown') toast(t('updates.oneFailed', { image, why: r?.error ?? t('updates.notChecked') }), 'error');
+      else toast(t('updates.oneCurrent', { image }));
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      busy = null;
+    }
+  }
+
   // The yes, with what is new in between at hand (report ac3a68).
   let updateAsk = $state(false);
   let notesFor = $state<string | null>(null);
@@ -409,6 +428,7 @@
     {:else if c}
       <button class="btn" disabled={!!busy} onclick={pick(() => act('start'))} data-testid="container-start"><Icon name="play" size={18} /> {t('containers.start')}</button>
     {/if}
+    {#if c && admin}<button class="btn" disabled={!!busy} onclick={pick(checkHere)} data-testid="container-check"><Icon name="reload" size={18} /> {busy === 'check' ? t('updates.checking') : t('updates.checkOne')}</button>{/if}
     {#if c?.project && upd?.status === 'update' && admin}
       <button class="btn" disabled={!!busy} onclick={pick(updateHere)} data-testid="container-update-menu"><Icon name="download" size={18} /> {t('updates.updateOne')}</button>
     {/if}

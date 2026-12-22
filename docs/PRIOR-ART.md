@@ -537,6 +537,22 @@ Checked 2026-10-06.
   remembered with its files, listed under Down and brought up from there;
   one brought down elsewhere stays unknown (Burrow scans no folders).
 
+- **Dozzle 11.6** ([release](https://github.com/amir20/dozzle/releases/tag/v11.6.0),
+  [what's new](https://dozzle.dev/guide/whats-new)): "removed containers keep
+  their logs", but only in Dozzle Cloud (the hosted service, every container
+  sends its lines there, a plan's retention window). Without Cloud a container
+  removed in the last 24 hours stays in the list as a muted row with how it
+  ended, no log text. With Cloud the row opens the kept log read-only (download,
+  copy); a redeploy of the same service drops the row. Docker itself throws a
+  container's log away with the container (`docker rm`, compose recreating it).
+  - Taken over (3.2): no cloud and nothing kept in Burrow. Burrow's own scripts
+    that replace or remove containers (deploy, update, rollback, down, remove)
+    first copy each container's last lines on the host; after the step the
+    copies of containers still there are dropped. The others stay a week, like
+    the steps' own logs, and show as a muted row that opens the kept log
+    read-only. A container removed outside Burrow keeps nothing: Burrow has no
+    Docker socket to hear it go, and its log is gone by then.
+
 - **Portainer**'s container list is an HTML table: a column
   as wide as its longest value, the name taking what is left.
   - Taken over (report 6fa349): a stack's rows share one table's columns
@@ -911,6 +927,28 @@ Checked 2026-10-06.
     phone: the app's own tunnel up for a few seconds, the last numbers with
     their time, or Burrow's push (UnifiedPush, as Home Assistant's own push)
     when the numbers change.
+
+- **Termix** ([tunnels](https://docs.termix.site/plugins/tunnels)): SSH
+  tunnels as a plugin, local (-L), remote (-R) and dynamic (-D), each with
+  an endpoint (the same host, another host, or an address the host reaches,
+  also through a second SSH host), auto-start when Termix starts, retries
+  with a count and a delay you set (not for a wrong password), a Tunnels
+  tab to start, stop and watch them, `tunnels.use` as a permission. They
+  run on the Termix server, or on your own computer in its desktop app; the
+  docs do not say where a server tunnel listens or how a phone reaches it.
+  **Termius** keeps port forwards per host in its apps, started from the
+  device itself.
+  - Burrow had: the direct route's *Forward a port* (a host's port on the
+    phone's 127.0.0.1, any free port, ended with that screen).
+  - Taken over (3.2): saved tunnels, local forwards only, run on the phone
+    as Termius and Termix's desktop app do: a tunnel kept in Burrow per
+    person (host, address and port it reaches, the phone's port), started
+    from the host's page in the app or from the direct route, held in the
+    background with a notification while it runs (at home directly, away
+    through the app's WireGuard), tried again a few times when it drops.
+    Not on the server: Burrow runs behind a reverse proxy, a port there
+    would be reachable by anyone on the LAN without signing in. No remote
+    or dynamic forwards (nothing on the phone needs them).
 
 - **wg-easy**, the **WireGuard** app: a client config as a QR code, scanned
   by the app. Take over: import a tunnel by QR code (#96).

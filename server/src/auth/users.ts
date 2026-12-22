@@ -6,7 +6,7 @@ import { audit } from '../audit.js';
 import type { Ctx } from '../context.js';
 import { randomToken, sha256 } from '../crypto.js';
 import { removeDeviceEverywhere, removeKeys, takeGrants } from '../android/direct.js';
-import { auditLog, devices, invites, passkeys, sessions, users } from '../db/schema.js';
+import { auditLog, devices, invites, passkeys, sessions, tunnels, users } from '../db/schema.js';
 import { actor, HttpError, idParam, noContent, parse, requireAuth } from '../http.js';
 import type { SessionEvents } from './routes.js';
 
@@ -155,6 +155,7 @@ export function registerUserRoutes(app: FastifyInstance, ctx: Ctx, events: Sessi
       // Every session of the account ends now, sockets included.
       for (const s of tx.select().from(sessions).where(eq(sessions.userId, id)).all()) events.revoked(s.idHash);
       tx.delete(users).where(eq(users.id, id)).run();
+      tx.delete(tunnels).where(eq(tunnels.userId, id)).run();
       return rows;
     });
     const keyLeftOn: number[] = [];

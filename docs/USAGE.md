@@ -460,6 +460,18 @@ The time of a line comes from the line itself (ISO 8601, syslog, the
 common log format); a line without one (the next line of a stack trace)
 takes the time of the line before.
 
+### Logs of removed containers
+
+When Burrow itself replaces or removes a container (a deploy, an update, a
+rollback, a stack taken down, *Remove* on a container) it keeps the last
+5000 lines of that container's log on the host first, at most 2 MB, in
+`~/.cache/burrow/gone` of the host's user, for a week. A stack's page and
+*Containers* list them under *Removed in the last week*; one opens in the
+log view to read, search and analyse (not to follow: nothing is written to
+it any more). A container that came back with the same id keeps no copy.
+Containers removed by something else (`docker rm` by hand, another tool)
+are not kept.
+
 ## System logs (journal)
 
 A host's menu -> *System logs* lists its systemd services, failed ones
@@ -949,6 +961,32 @@ any app on this phone can reach that port, not only the browser: stop it
 when you are done. A session kept open in the background holds through
 SSH keepalives and the app's WireGuard; with the screen off a phone may
 still sleep long enough for a router on the way to drop it.
+
+### Tunnels
+
+A tunnel is a forward you keep: a port of a host, or of a machine the host
+reaches, on the phone at 127.0.0.1. Make one from the host's menu,
+*Tunnels* -> *New tunnel*: a name, the address and port as the host sees
+them (127.0.0.1 is the host itself; `192.168.1.1` the router behind it),
+the port on the phone (the target's own when it is free and not below
+1024) and whether it opens with https. Tunnels are yours: other users do
+not see them.
+
+In the app, *Start* asks for your fingerprint (the phone's key needs it
+for each login), opens the tunnel and the page in the phone's browser. It
+goes straight to the host at home and through the app's WireGuard away,
+and stays open in the background: a notification *Burrow: N tunnels open*
+lists them and stops them all. A tunnel that drops (the host restarted,
+the network went) is said in a notification and on the page; *Start*
+again. Tunnels only start for hosts in the phone's direct route; the page
+says where to add one that is not. They start from the direct route's
+screen too, from the phone's copy, when Burrow cannot be reached.
+
+On a computer the page gives each tunnel's `ssh -N -L` line to copy and
+run in a terminal there.
+
+While a tunnel runs, any app on the phone can reach its port, as with a
+forward: stop it when you are done.
 
 ## Security settings
 

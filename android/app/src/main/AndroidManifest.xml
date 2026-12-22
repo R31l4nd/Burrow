@@ -147,6 +147,16 @@
                 android:value="An SSH session the user chose to keep open, over the app's own WireGuard tunnel" />
         </service>
 
+        <!-- Saved tunnels the user started: a host's port on the phone's 127.0.0.1 (Tunnels.kt). -->
+        <service
+            android:name=".TunnelService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="SSH port forwards the user started, to their own servers, on the phone's loopback address" />
+        </service>
+
         <!-- Staying connected to Burrow at home, for the widget and notifications without ntfy (Live.kt). -->
         <service
             android:name=".LiveService"

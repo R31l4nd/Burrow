@@ -156,4 +156,17 @@
     <string name="widget_open_host">%1$s openen</string>
     <string name="widget_never">Open Burrow een keer om dit te vullen.</string>
     <string name="widget_sign_in">Open Burrow om opnieuw aan te melden.</string>
+    <string name="tunnel_channel">Tunnels</string>
+    <plurals name="tunnel_open">
+        <item quantity="one">Burrow: %1$d tunnel open</item>
+        <item quantity="other">Burrow: %1$d tunnels open</item>
+    </plurals>
+    <plurals name="tunnel_dropped_title">
+        <item quantity="one">%1$d tunnel gesloten</item>
+        <item quantity="other">%1$d tunnels gesloten</item>
+    </plurals>
+    <string name="tunnel_stop_all">Alles stoppen</string>
+    <string name="tunnel_dropped">De verbinding met de host viel weg. Start hem opnieuw.</string>
+    <string name="tunnel_host_key">De sleutel van de host is niet een die deze telefoon vertrouwt. Open er eerst een keer een terminal op via de directe route.</string>
+    <string name="tunnel_port_used">Poort %1$d op deze telefoon is in gebruik door een andere app.</string>
 </resources>

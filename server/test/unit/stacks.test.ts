@@ -498,7 +498,8 @@ describe('compose operations', () => {
     const up = opScript(t, 'update', ['web']);
     expect(up).toContain("cd '/srv/media stack' || exit 1");
     // Only the chosen services: a dependency is not recreated with them (AUDIT2 DO-03).
-    expect(up).toContain("dc -p media -f '/srv/media stack/compose.yaml' pull web && dc -p media -f '/srv/media stack/compose.yaml' up -d --no-deps web");
+    expect(up).toContain("dc -p media -f '/srv/media stack/compose.yaml' pull web && {");
+    expect(up).toContain("dc -p media -f '/srv/media stack/compose.yaml' up -d --no-deps web\n");
     const rb = rollbackScript(t, [{ ref: 'nginx:latest', imageId: 'sha256:aaa', service: 'web' }]);
     expect(rb).toContain('docker tag sha256:aaa nginx:latest || exit 1');
     expect(rb).toContain('up -d --no-deps --pull never web');

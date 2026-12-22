@@ -4,6 +4,6 @@ import { parseTarget, type LogTarget } from '@burrow/shared';
 export function parseTargetList(s: string): LogTarget[] {
   return s
     .split(',')
-    .map((p) => parseTarget(p))
+    .map((p) => parseTarget(p, { gone: true }))
     .filter((t): t is LogTarget => t !== null);
 }

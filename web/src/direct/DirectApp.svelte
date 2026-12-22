@@ -7,6 +7,7 @@
   import { closeTopDialog } from '../lib/back.js';
   import { relativeTime, t } from '../lib/i18n/index.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
+  import type { TunnelState } from '../lib/android.js';
   import { direct, type ConnectResult, type Forwarding } from './bridge.js';
   import DirectTerminal from './DirectTerminal.svelte';
   import { isHttps, keptSchemes, withScheme, type Schemes } from './forwards.js';
@@ -137,6 +138,29 @@
     await direct.openForward(r.forwardId, https);
   }
 
+  // ---- saved tunnels (3.2): kept in Burrow, run by the app from the cache, open after this screen closes
+  let tunnelStates = $state<TunnelState[]>([]);
+  let tunnelBusy = $state<number | null>(null);
+  if (direct) {
+    void direct.tunnels().then((s) => (tunnelStates = s), () => {});
+    direct.on('tunnels', (s) => (tunnelStates = s as TunnelState[]));
+  }
+  const tunnelState = (id: number) => tunnelStates.find((s) => s.id === id) ?? null;
+  const hostName = (id: number) => cache?.hosts.find((h) => h.id === id)?.name ?? '';
+  async function startTunnel(id: number, name: string) {
+    if (!direct) return;
+    tunnelBusy = id;
+    try {
+      const r = await direct.tunnelStart(id);
+      if (r.state === 'up') await direct.tunnelOpen(id);
+      else if (r.state === 'failed') toast(t('tunnels.failed', { name, why: r.message ?? '' }), 'error');
+    } catch (err) {
+      toast(t('tunnels.failed', { name, why: String(err) }), 'error');
+    } finally {
+      tunnelBusy = null;
+    }
+  }
+
   async function trustAndConnect() {
     const k = hostKey;
     if (!k || k.result.status !== 'unknown_host_key' || !direct) return;
@@ -178,6 +202,24 @@
             <span class="main"><span class="title wrap">{f.hostName} | {f.targetHost}:{f.targetPort}</span><span class="sub">127.0.0.1:{f.localPort}</span></span>
             <button class="btn small" onclick={() => direct?.openForward(f.forwardId, isHttps(schemes, f))}>{t('direct.open')}</button>
             <button class="icon-btn" aria-label={t('direct.stopForward')} onclick={async () => (await direct?.stopForward(f.forwardId), void loadForwards())}><Icon name="close" size={18} /></button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    {#if cache?.tunnels?.length}
+      <h2 class="group">{t('tunnels.title')}</h2>
+      <div class="list" data-testid="direct-tunnels">
+        {#each cache.tunnels as x (x.id)}
+          {@const s = tunnelState(x.id)}
+          <div class="list-item hrow" data-testid="direct-tunnel">
+            <span class="main"><span class="title wrap">{x.name}{#if s?.state === 'up'} <span class="badge ok">{s.viaWireGuard ? t('tunnels.upWg') : t('tunnels.up')}</span>{:else if s?.state === 'failed'} <span class="badge bad">{t('tunnels.closed')}</span>{/if}</span><span class="sub">{hostName(x.hostId)} | {x.targetHost}:{x.targetPort} -> 127.0.0.1:{x.localPort}</span></span>
+            {#if s?.state === 'up'}
+              <button class="btn small" onclick={() => direct?.tunnelOpen(x.id)}>{t('tunnels.open')}</button>
+              <button class="icon-btn" aria-label={t('tunnels.stopOne', { name: x.name })} onclick={() => direct?.tunnelStop(x.id)}><Icon name="close" size={18} /></button>
+            {:else}
+              <button class="btn small" disabled={tunnelBusy !== null} onclick={() => startTunnel(x.id, x.name)} data-testid="direct-tunnel-start">{tunnelBusy === x.id ? t('tunnels.starting') : t('tunnels.start')}</button>
+            {/if}
           </div>
         {/each}
       </div>

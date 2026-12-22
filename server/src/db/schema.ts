@@ -1,4 +1,4 @@
-import { blob, integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { blob, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 // Mirrors migrations/*.sql. The SQL files are the source of truth for the
 // database; this file only gives the queries their types.
@@ -599,6 +599,23 @@ export const logFiles = sqliteTable('log_files', {
   path: text('path').notNull(),
   createdAt: integer('created_at').notNull(),
 });
+
+/** Saved tunnels (3.2): run by a person's Android app, a host's port on the phone's 127.0.0.1. */
+export const tunnels = sqliteTable(
+  'tunnels',
+  {
+    id: integer('id').primaryKey(),
+    userId: integer('user_id').notNull(),
+    hostId: integer('host_id').notNull(),
+    name: text('name').notNull(),
+    targetHost: text('target_host').notNull(),
+    targetPort: integer('target_port').notNull(),
+    localPort: integer('local_port').notNull(),
+    https: integer('https', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('tunnels_user_port').on(t.userId, t.localPort)],
+);
 
 export const uploads = sqliteTable('uploads', {
   id: text('id').primaryKey(),

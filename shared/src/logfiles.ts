@@ -36,8 +36,27 @@ export function journalUnit(file: string | null | undefined): string | null {
   return file ? (JOURNAL.exec(file)?.[1] ?? null) : null;
 }
 
-/** A source a host or container may keep: an absolute path without "..", or (the host's own) a unit's journal. */
-export function validLogSource(container: string, file: string): boolean {
+// The kept log of a container that is gone (removed, or made anew by a
+// deploy, an update or a rollback from Burrow): a host's source like a
+// journal, "gone:<container id>:<its name>" (docker/gone.ts keeps them on
+// the host). Read-only and for a week: never watched, kept or alerted on.
+const GONE = /^gone:([0-9a-f]{12,64}):([a-zA-Z0-9][a-zA-Z0-9_.-]{0,127})$/;
+
+/** The source for a gone container's kept log. */
+export const goneSource = (id: string, name: string): string => `gone:${id}:${name}`;
+
+/** The gone container's id and name when `file` is its kept log, else null. */
+export function goneLog(file: string | null | undefined): { id: string; name: string } | null {
+  const m = file ? GONE.exec(file) : null;
+  return m ? { id: m[1]!, name: m[2]! } : null;
+}
+
+/**
+ * A source a host or container may keep: an absolute path without "..", or (the host's own) a unit's journal.
+ * With `gone`, also a gone container's kept log (for reading and asking about it, never to keep or watch).
+ */
+export function validLogSource(container: string, file: string, o: { gone?: boolean } = {}): boolean {
+  if (goneLog(file)) return !!o.gone && container === '';
   if (journalUnit(file)) return container === '';
   return LOG_FILE_PATH.test(file) && !file.split('/').includes('..');
 }
@@ -47,8 +66,8 @@ export function targetKey(t: LogTarget): string {
   return t.file ? `${t.hostId}:${t.container}:${encodeURIComponent(t.file)}` : `${t.hostId}:${t.container}`;
 }
 
-/** The other way round; null for anything that is not a well-formed target. */
-export function parseTarget(s: string): LogTarget | null {
+/** The other way round; null for anything that is not a well-formed target (a gone container's kept log only with `gone`). */
+export function parseTarget(s: string, o: { gone?: boolean } = {}): LogTarget | null {
   const m = /^(\d+):([^:]*)(?::(.+))?$/.exec(s.trim());
   if (!m) return null;
   const hostId = Number(m[1]);
@@ -61,12 +80,14 @@ export function parseTarget(s: string): LogTarget | null {
   } catch {
     return null;
   }
-  return validLogSource(container, file) ? { hostId, container, file } : null;
+  return validLogSource(container, file, o) ? { hostId, container, file } : null;
 }
 
 /** What a person reads for a target: the container, or the file's name (and its container). */
 export function targetLabel(t: LogTarget): string {
   if (!t.file) return t.container;
+  const gone = goneLog(t.file);
+  if (gone) return `${gone.name} (removed)`;
   const unit = journalUnit(t.file);
   if (unit) return `${unit} (journal)`;
   const name = t.file.split('/').filter(Boolean).pop() ?? t.file;

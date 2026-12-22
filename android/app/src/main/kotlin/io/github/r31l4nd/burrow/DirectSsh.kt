@@ -163,6 +163,8 @@ class DirectSsh private constructor(
             authorize: () -> Boolean,
             /** Not a shell but a port forward: this host:port, reachable on the phone's 127.0.0.1. */
             forwardTo: Pair<String, Int>? = null,
+            /** The phone's port for the forward (a saved tunnel's); 0: any free one. */
+            forwardPort: Int = 0,
             /** Keep the session on the host (tmux, when it has it): leaving detaches. */
             keep: Boolean = false,
             onOutput: (String) -> Unit,
@@ -208,7 +210,7 @@ class DirectSsh private constructor(
                 runCatching { client.disconnect() }
                 return Connected.Failed("auth_failed", e.message ?: "")
             }
-            if (forwardTo != null) return forwardOver(client, id, forwardTo)
+            if (forwardTo != null) return forwardOver(client, id, forwardTo, forwardPort)
             return try {
                 // tmux on the host keeps the session when the phone leaves;
                 // without it, a plain shell as before.
@@ -259,22 +261,38 @@ class DirectSsh private constructor(
 class Forward(val id: String, private val client: SSHClient, private val server: java.net.ServerSocket, val target: Pair<String, Int>) {
     val localPort: Int get() = server.localPort
 
+    /** Keepalives on its connection: a tunnel held in the background is not dropped by a router on the way for being quiet. */
+    fun keepAlive(seconds: Int) {
+        client.connection.keepAlive.keepAliveInterval = seconds
+    }
+
+    /** Told once when it ends, closed here or dropped on the way (a saved tunnel says so). */
+    @Volatile var onEnd: (() -> Unit)? = null
+
     fun close() {
         runCatching { server.close() }
         runCatching { client.disconnect() }
     }
+
+    internal fun ended() {
+        close()
+        onEnd?.also { onEnd = null }?.invoke()
+    }
 }
 
-private fun forwardOver(client: SSHClient, id: String, target: Pair<String, Int>): DirectSsh.Connected = try {
+private fun forwardOver(client: SSHClient, id: String, target: Pair<String, Int>, port: Int = 0): DirectSsh.Connected = try {
     val server = java.net.ServerSocket()
     server.reuseAddress = true
-    server.bind(java.net.InetSocketAddress("127.0.0.1", 0))
+    server.bind(java.net.InetSocketAddress("127.0.0.1", port))
     val params = net.schmizz.sshj.connection.channel.direct.Parameters("127.0.0.1", server.localPort, target.first, target.second)
     val forwarder = client.newLocalPortForwarder(params, server)
     val f = Forward(id, client, server, target)
+    // The connection dropped (the host, the network, a keepalive unanswered): the port closes with it, so it ends
+    // (accept waited on for ever otherwise, the port open with nothing behind it).
+    client.transport.disconnectListener = net.schmizz.sshj.transport.DisconnectListener { _, _ -> runCatching { server.close() } }
     thread(name = "forward-$id", isDaemon = true) {
         runCatching { forwarder.listen() }
-        f.close()
+        f.ended()
     }
     DirectSsh.Connected.Forwarding(f)
 } catch (e: Exception) {

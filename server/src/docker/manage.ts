@@ -29,6 +29,7 @@ import type { Updater } from './autoupdate.js';
 import { releaseImage } from './changelog.js';
 import type { DockerMonitor } from './monitor.js';
 import { composeArgs, opScript, prelude, type OpRunner, type StackTarget } from './ops.js';
+import { keeping } from './gone.js';
 import type { SessionSockets } from './routes.js';
 import { parseCron } from '../reports/schedule.js';
 import { downStacks, readStack, readStackOrDown, rememberDown, saveStackRow, stackHistory, stackInfo, isSelf } from './stacks.js';
@@ -119,7 +120,8 @@ export function registerManageRoutes(
     const c = (await find(false)) ?? (await find(true));
     if (!c) throw new HttpError(404, 'container_not_found');
     if (isSelf([c]) && action !== 'restart') throw new HttpError(409, 'self', 'This is the container Burrow runs in.');
-    const cmd = action === 'remove' ? `docker rm -f -- ${name}` : `docker ${action} -- ${name}`;
+    // A removed container's last lines are kept on the host for a week (gone.ts).
+    const cmd = action === 'remove' ? keeping({ container: name }, 'remove', `docker rm -f -- ${name}`) : `docker ${action} -- ${name}`;
     const r = await pool.with(hostId, ({ client }) => exec(client, cmd, 120_000));
     const ok = r.code === 0;
     audit(ctx, actor(req), ok ? `container.${action}` : `container.${action}_failed`, `${host.name}/${name}`);

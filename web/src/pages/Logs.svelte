@@ -1,7 +1,7 @@
 <script lang="ts">
   import { inBackground } from '../lib/ui.svelte.js';
   import { parseTargetList } from '../lib/logtargets.js';
-  import { targetLabel } from '@burrow/shared';
+  import { goneLog, targetLabel } from '@burrow/shared';
   import Icon from '../components/Icon.svelte';
   import LogView from '../components/LogView.svelte';
   import { data, loadAll } from '../lib/data.svelte.js';
@@ -27,10 +27,15 @@
   const when = $derived(at && readable(at) ? at : null);
   const list = $derived(parseTargetList(targets));
   // A host's own logs (its journals, its files) belong to Hosts; a container's to Containers.
-  const hostLogs = $derived(list.length > 0 && list.every((x) => !x.container));
+  const hostLogs = $derived(list.length > 0 && list.every((x) => !x.container && !goneLog(x.file)));
+  // A gone container's kept log: its name, said as removed in the page's language.
+  const labelOf = (x: (typeof list)[number]) => {
+    const gone = goneLog(x.file);
+    return gone ? t('gone.label', { name: gone.name }) : targetLabel(x);
+  };
   const multiHost = $derived(new Set(list.map((x) => x.hostId)).size > 1);
   const sources = $derived(
-    list.map((x) => ({ ...x, label: multiHost ? `${targetLabel(x)}@${data.hosts.find((h) => h.id === x.hostId)?.name ?? x.hostId}` : targetLabel(x) })),
+    list.map((x) => ({ ...x, label: multiHost ? `${labelOf(x)}@${data.hosts.find((h) => h.id === x.hostId)?.name ?? x.hostId}` : labelOf(x) })),
   );
 </script>
 

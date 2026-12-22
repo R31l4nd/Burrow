@@ -514,6 +514,42 @@ test('edit a compose file, review the diff, deploy; an outdated image updated au
   await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(ask).toBeHidden();
   await page.unroute('**/api/docker/updates');
+  // Checked from the container's own page, its image only, the answer said there (report 92c7e3: only a whole stack or every host could be checked).
+  const checked: unknown[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/docker/updates/check')) checked.push(r.postDataJSON());
+  });
+  await page.getByTestId('log-options').click();
+  await page.getByTestId('container-check').click();
+  await expect(page.getByText(`${image}: no newer version.`)).toBeVisible({ timeout: 60_000 });
+  expect(checked).toEqual([{ hostIds: [h.id], images: [image] }]);
+  // A check that fails says why, never "no newer version".
+  await page.route('**/api/docker/updates/check', async (r) => {
+    const o = (await (await r.fetch()).json()) as { checks: Record<string, unknown>[] };
+    await r.fulfill({ json: { ...o, checks: o.checks.map((c) => (c.hostId === h.id && c.image === image ? { ...c, status: 'unknown', error: 'registry did not answer' } : c)) } });
+  });
+  await page.getByTestId('log-options').click();
+  await page.getByTestId('container-check').click();
+  await expect(page.getByText(`${image}: could not be checked: registry did not answer`)).toBeVisible();
+  await page.unroute('**/api/docker/updates/check');
+  // The container the update replaced: its last lines kept on the host, listed on the stack's page and under
+  // Containers, opened as a log of its own (3.2; Docker throws a container's log away with it).
+  await page.goto(`/#/stacks/${h.id}/${PROJECT}`);
+  const goneRow = page.getByTestId('stack-gone').getByTestId('gone-row').first();
+  await expect(goneRow).toContainText('app', { timeout: 30_000 });
+  await expect(goneRow).toContainText(/replaced by an update \d+[sm] ago/);
+  await lookAt(page, 'desktop-stack-gone');
+  await page.goto('/#/containers');
+  const listed = page.getByTestId('gone').getByTestId('gone-row').filter({ hasText: `${PROJECT}-app-1` }).first();
+  await expect(listed).toBeVisible({ timeout: 30_000 });
+  await listed.click();
+  await expect(page).toHaveURL(/#\/logs\?t=\d+%3A%3Agone/);
+  await expect(page.locator('h1')).toHaveText(`${PROJECT}-app-1 (removed)`);
+  await expect(page.getByTestId('log-line').filter({ hasText: 'v1 up' }).first()).toBeVisible({ timeout: 20_000 });
+  await shoot(page, 'desktop-gone-log');
+  // Back to Containers, not Hosts: it was a container.
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page).toHaveURL(/#\/containers$/);
   // Then another image as the registry's latest (v1's), for the window.
   await publish('v1');
   await page.goto(`/#/stacks/${h.id}/${PROJECT}`);

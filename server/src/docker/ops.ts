@@ -6,6 +6,7 @@ import type { SftpPool } from '../files/pool.js';
 import { HttpError } from '../http.js';
 import { endsWithChannel, exec, execChannel } from '../ssh/connect.js';
 import { shellQuote } from '../ssh/quote.js';
+import { keeping } from './gone.js';
 
 // Compose operations (up, pull, down, updates, rollbacks) run on the host
 // apart from Burrow: started with setsid and nohup, output into a file that
@@ -55,19 +56,21 @@ export function opScript(t: StackTarget, op: StackOp, services: string[] = [], o
   const verify = expect.map(
     (e) => `{ docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' ${q(e.image)} | grep -qF -- ${q(`@${e.digest}`)} || { echo ${q(`${e.image} moved since it was checked (not ${e.digest.slice(0, 19)}); nothing deployed. Check again.`)}; exit 3; }; }`,
   );
+  // The containers a step takes away keep their last lines on the host (gone.ts).
+  const stack = { project: t.project, services };
   const body: Record<StackOp, string> = {
     // From a review: the configuration checked once more right before up, on
     // the host, so a change after the review (an editor, a .env) is not
     // deployed unseen (AUDIT2 DO-12).
     up: opts.reviewed
-      ? `[ "$(${dc} config | sha256sum | cut -d' ' -f1)" = ${q(opts.reviewed)} ] || { echo 'The compose files changed since the review; nothing deployed. Review again.'; exit 4; }; ${dc} up -d ${svc}`
-      : `${dc} up -d ${svc}`,
+      ? `[ "$(${dc} config | sha256sum | cut -d' ' -f1)" = ${q(opts.reviewed)} ] || { echo 'The compose files changed since the review; nothing deployed. Review again.'; exit 4; }; ${keeping(stack, 'deploy', `${dc} up -d ${svc}`)}`
+      : keeping(stack, 'deploy', `${dc} up -d ${svc}`),
     pull: `${dc} pull ${svc}`,
     // Only the chosen services: up recreated a dependency (a manually
     // updated one, a shared tag) outside what was watched (AUDIT2 DO-03).
-    update: [`${dc} pull ${svc}`, ...verify, `${dc} up -d ${services.length ? '--no-deps ' : ''}${svc}`].join(' && '),
+    update: [`${dc} pull ${svc}`, ...verify, keeping(stack, 'update', `${dc} up -d ${services.length ? '--no-deps ' : ''}${svc}`)].join(' && '),
     restart: `${dc} restart ${svc}`,
-    down: `${dc} down`,
+    down: keeping({ project: t.project, services: [] }, 'down', `${dc} down`),
   };
   return [prelude(t), `echo ${shellQuote(`$ ${op} ${t.project}`)}`, body[op].trim()].join('\n');
 }
@@ -94,7 +97,8 @@ export function rollbackScript(t: StackTarget, images: { ref: string; imageId: s
     lines.push('o=$(mktemp /tmp/burrow-rollback.XXXXXX) || exit 1', 'trap \'rm -f "$o"\' EXIT', `printf '%s\\n' ${q(yaml)} > "$o"`);
     override = ' -f "$o"';
   }
-  lines.push(`dc ${composeArgs(t)}${override} up -d --no-deps --pull never ${[...new Set(images.map((i) => q(i.service)))].join(' ')}`);
+  const services = [...new Set(images.map((i) => i.service))];
+  lines.push(keeping({ project: t.project, services }, 'rollback', `dc ${composeArgs(t)}${override} up -d --no-deps --pull never ${services.map(q).join(' ')}`));
   return lines.join('\n');
 }
 

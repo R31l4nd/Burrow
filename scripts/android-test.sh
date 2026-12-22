@@ -300,8 +300,8 @@ if [ -n "${ONLY:-}" ]; then
     D=io.github.r31l4nd.burrow.DirectRouteTest
     instrument -e class "$D#d1_fetchesTheCache"
     later=()
-    case ",$ONLY," in *,DirectRouteTest,*) later=("$D#d2_terminalWithoutBurrow" "$D#d3_portForward") ;; esac
-    for t in "${parts[@]}"; do case "$t" in DirectRouteTest#d2*|DirectRouteTest#d3*) later+=("io.github.r31l4nd.burrow.$t") ;; esac; done
+    case ",$ONLY," in *,DirectRouteTest,*) later=("$D#d2_terminalWithoutBurrow" "$D#d3_portForward" "$D#d4_savedTunnel") ;; esac
+    for t in "${parts[@]}"; do case "$t" in DirectRouteTest#d2*|DirectRouteTest#d3*|DirectRouteTest#d4*) later+=("io.github.r31l4nd.burrow.$t") ;; esac; done
     if [ ${#later[@]} -gt 0 ]; then
       docker stop "$APP" "$PROXY" >/dev/null
       instrument -e class "$(IFS=,; echo "${later[*]}")"
@@ -391,7 +391,7 @@ instrument -e class io.github.r31l4nd.burrow.DirectRouteTest#d1_fetchesTheCache
 
 echo "-> Burrow stopped: the direct route still reaches the host"
 docker stop "$APP" "$PROXY" >/dev/null
-instrument -e class io.github.r31l4nd.burrow.DirectRouteTest#d2_terminalWithoutBurrow,io.github.r31l4nd.burrow.DirectRouteTest#d3_portForward
+instrument -e class io.github.r31l4nd.burrow.DirectRouteTest#d2_terminalWithoutBurrow,io.github.r31l4nd.burrow.DirectRouteTest#d3_portForward,io.github.r31l4nd.burrow.DirectRouteTest#d4_savedTunnel
 
 echo "-> Another server chosen: nothing of the old one stays (it unpairs the app, so last)"
 instrument -e class io.github.r31l4nd.burrow.ServerChangeTest

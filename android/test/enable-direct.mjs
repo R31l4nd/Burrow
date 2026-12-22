@@ -24,3 +24,10 @@ const res = await fetch(`${url}/api/account/devices/${phone.id}/hosts`, { method
 const body = await res.json();
 if (!res.ok || !body.results.every((r) => r.ok)) throw new Error(`enabling failed: ${res.status} ${JSON.stringify(body)}`);
 console.log(`direct route: ${phone.name} -> host ${hostId}`);
+// A saved tunnel (3.2) for DirectRouteTest#d4: the host's own SSH port on the phone's 8022. Kept when
+// there (this step runs again after an update of the app).
+const tunnels = await (await fetch(`${url}/api/tunnels`, { headers })).json();
+if (!tunnels.some((t) => t.localPort === 8022)) {
+  const t = await fetch(`${url}/api/tunnels`, { method: 'POST', headers, body: JSON.stringify({ hostId: Number(hostId), name: 'SSH of the test host', targetPort: 22, localPort: 8022 }) });
+  if (!t.ok) throw new Error(`saving the tunnel failed: ${t.status} ${await t.text()}`);
+}

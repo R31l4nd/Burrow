@@ -183,6 +183,28 @@ export interface LogTarget {
   file?: string | null;
 }
 
+/** A container that is gone, whose last lines a step of Burrow's kept on its host (server/src/docker/gone.ts). */
+export interface GoneContainer {
+  hostId: number;
+  /** Docker's full id. */
+  id: string;
+  name: string;
+  /** Its stack and service, when compose made it. */
+  project: string | null;
+  service: string | null;
+  image: string;
+  /** When it last started; null when docker did not know. */
+  startedAt: string | null;
+  /** When the step took it away. */
+  removedAt: string;
+  /** Which step: a deploy, an update, a rollback, a stack brought down, or removed. */
+  how: 'deploy' | 'update' | 'rollback' | 'down' | 'remove';
+  /** The kept log's size on the host. */
+  bytes: number;
+  /** Its log source, for the log view ("gone:<id>:<name>"). */
+  source: string;
+}
+
 /** One log line as the server sends it. i: index into the targets; s: stdout (o) or stderr (e). */
 export interface LogLine {
   i: number;

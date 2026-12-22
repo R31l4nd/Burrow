@@ -63,6 +63,7 @@ class DirectActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Insets.secure(window)
         KeepAlive.onCleared = keptCleared
+        Tunnels.listeners.add(tunnelsChanged)
         val root = FrameLayout(this)
         root.setBackgroundColor(Style.palette(this).bg)
         web = newWeb()
@@ -171,6 +172,7 @@ class DirectActivity : AppCompatActivity() {
         // and those still being made are closed when they arrive (Lifetime).
         life.end()
         if (KeepAlive.onCleared === keptCleared) KeepAlive.onCleared = null
+        Tunnels.listeners.remove(tunnelsChanged)
         sessions.keys.forEach { KeepAlive.set(this, it, false) }
         (sessions.keys + forwards.keys).forEach { (application as BurrowApp).wireguard.done(it) }
         sessions.values.forEach { it.first.close() }
@@ -187,6 +189,8 @@ class DirectActivity : AppCompatActivity() {
         main.post { runCatching { WebSetup.send(proxy, BridgeProtocol.event(name, data)) } }
     }
 
+    private val tunnelsChanged: () -> Unit = { emit("tunnels", Tunnels.json()) }
+
     private fun cache(): JSONObject? = store.cache()
 
     private fun host(id: Long): JSONObject {
@@ -195,12 +199,7 @@ class DirectActivity : AppCompatActivity() {
         throw IllegalArgumentException("unknown host")
     }
 
-    private fun known(h: JSONObject): List<HostKeys.Known> {
-        val a = h.optJSONArray("hostKeys") ?: JSONArray()
-        val fromBurrow = (0 until a.length()).map { a.getJSONObject(it).let { k -> HostKeys.Known(k.getString("keyType"), k.getString("keyB64")) } }
-        val here = store.trustedHere(h.getLong("id")).map { HostKeys.Known(SshWire.keyType(Base64.getDecoder().decode(it)), it) }
-        return HostKeys.known(fromBurrow, here)
-    }
+    private fun known(h: JSONObject): List<HostKeys.Known> = Tunnels.known(store, h)
 
     /** Blocks the calling (background) thread until the user confirmed with a fingerprint. */
     private fun confirmOnMain(hostName: String): Boolean {
@@ -407,6 +406,23 @@ class DirectActivity : AppCompatActivity() {
                 val f = forwards[p.getString("forwardId")]?.first ?: throw IllegalStateException("no such forward")
                 val scheme = if (p.optBoolean("https")) "https" else "http"
                 startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("$scheme://127.0.0.1:${f.localPort}/")))
+                answer(Result.success(null))
+            }
+
+            // Saved tunnels (3.2), from the cache: they run in the app, not this screen, and stay
+            // open when it closes (TunnelService). Changes follow as "tunnels".
+            "tunnels" -> answer(Result.success(Tunnels.json()))
+            "tunnelStart" -> work {
+                val r = Tunnels.startSaved(application as BurrowApp, this, p.getLong("id"))
+                BridgeProtocol.obj("state" to r.state, "message" to r.message, "localPort" to r.localPort)
+            }
+            "tunnelStop" -> {
+                Tunnels.stop(application as BurrowApp, p.getLong("id"))
+                answer(Result.success(null))
+            }
+            "tunnelOpen" -> {
+                val r = Tunnels.get(p.getLong("id"))?.takeIf { it.state == "up" } ?: throw IllegalStateException("the tunnel is not open")
+                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Tunnels.url(r))))
                 answer(Result.success(null))
             }
 

@@ -6,6 +6,7 @@ export * from './risk.js';
 export * from './files.js';
 export * from './apps.js';
 export * from './direct.js';
+export * from './tunnels.js';
 export * from './shellwatch.js';
 export * from './docker.js';
 export * from './workspace.js';

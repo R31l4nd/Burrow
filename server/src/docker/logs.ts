@@ -1,9 +1,10 @@
 import type { Client, ClientChannel } from 'ssh2';
-import { CONTAINER_NAME, journalUnit, LOG_FILE_PATH, MAX_LOG_TARGETS, splitFileLine, splitTimestamp, UNIT_NAME, validLogSource, type LogLine, type LogServerMessage, type LogTarget } from '@burrow/shared';
+import { CONTAINER_NAME, goneLog, journalUnit, LOG_FILE_PATH, MAX_LOG_TARGETS, splitFileLine, splitTimestamp, UNIT_NAME, validLogSource, type LogLine, type LogServerMessage, type LogTarget } from '@burrow/shared';
 import type { Ctx } from '../context.js';
 import { resolveTarget } from '../hosts/service.js';
 import { endsWithChannel, exec, execChannel, openSsh } from '../ssh/connect.js';
 import { shellQuote } from '../ssh/quote.js';
+import { goneCommand } from './gone.js';
 
 // Streams `docker logs -t` of one or more containers, and log files (on the
 // host, or in a container: through the host's side of a mount when there is
@@ -333,6 +334,8 @@ export class LogStream {
     return Promise.all(
       indexes.map(async (i) => {
         const t = this.targets[i]!;
+        const gone = goneLog(t.file);
+        if (gone) return { i, command: goneCommand(gone.id, { tail: this.opts.tail, sinceStart: this.opts.since === SINCE_START }) };
         return { i, command: t.file ? await fileTailCommand(client, { container: t.container, file: t.file }, this.opts) : logsCommand(t.container, this.opts) };
       }),
     );
@@ -341,7 +344,7 @@ export class LogStream {
   #exec(client: Client, indexes: number[]): void {
     const valid = indexes.filter((i) => {
       const t = this.targets[i]!;
-      if (t.file ? validLogSource(t.container, t.file) && (!t.container || CONTAINER_NAME.test(t.container)) : CONTAINER_NAME.test(t.container)) return true;
+      if (t.file ? validLogSource(t.container, t.file, { gone: true }) && (!t.container || CONTAINER_NAME.test(t.container)) : CONTAINER_NAME.test(t.container)) return true;
       this.send({ t: 'error', i, message: t.file ? 'invalid log file' : 'invalid container name' });
       return false;
     });
@@ -404,9 +407,9 @@ export class LogStream {
           }
           if (this.targets[l.i]!.file) {
             // tail's or docker's own complaint (no such file, no such container), or why a journal cannot be read.
-            if (l.s === 'e' && /^(tail: |Error|OCI runtime|burrow-journal: |journalctl: |Failed to )/i.test(l.text)) {
+            if (l.s === 'e' && /^(tail: |Error|OCI runtime|burrow-journal: |burrow-gone: |journalctl: |Failed to )/i.test(l.text)) {
               said.add(l.i);
-              this.send({ t: 'error', i: l.i, message: l.text.replace(/^burrow-journal: /, '') });
+              this.send({ t: 'error', i: l.i, message: l.text.replace(/^burrow-(journal|gone): /, '') });
               continue;
             }
             if (l.text.trim() === OUTPUT_MARK) {
@@ -424,7 +427,8 @@ export class LogStream {
               continue;
             }
             const unit = journalUnit(this.targets[l.i]!.file);
-            const split = splitFileLine(l.text, undefined, zones.get(l.i) ?? null);
+            // A gone container's kept lines: "<time> <text>" as docker wrote them, never without a time.
+            const split = goneLog(this.targets[l.i]!.file) ? (splitTimestamp(l.text) ?? { ts: null, text: l.text }) : splitFileLine(l.text, undefined, zones.get(l.i) ?? null);
             if (unit) split.text = journalText(split.text, unit);
             const undated = !split.ts && !last.has(l.i);
             const ts = split.ts ?? last.get(l.i) ?? new Date().toISOString();

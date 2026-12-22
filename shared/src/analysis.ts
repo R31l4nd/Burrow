@@ -318,7 +318,7 @@ export const analyzeInput = z.object({
         .object({ hostId: z.number().int().positive(), container: z.string().max(128), file: z.string().max(1100).nullable().optional() })
         // A container's output, a container's log file, a log file on the
         // host, or a unit's journal: the same sources the log view reads.
-        .refine((t) => (t.file ? validLogSource(t.container, t.file) : t.container.length > 0), 'a container, a log file or a journal'),
+        .refine((t) => (t.file ? validLogSource(t.container, t.file, { gone: true }) : t.container.length > 0), 'a container, a log file or a journal'),
     )
     .min(1)
     // As many as the log view shows at once (server/src/docker/logs.ts).

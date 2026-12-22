@@ -6,10 +6,16 @@ says how it was verified.
 
 ## [Unreleased]
 
+### Added
+
+- Logs of removed containers: a deploy, an update, a rollback, a stack taken down or a container removed from Burrow keeps the last 5000 lines (at most 2 MB) of each container it takes away, on the host, for a week. Its stack's page and Containers list them under "Removed in the last week"; one opens in the usual log view, to read, search and analyse, not to follow. What went wrong in the old container after a failed update is still there.
+- Tunnels: a port of a host, or of a machine it reaches, on your phone at 127.0.0.1, for a web page that is only on your network (a host's menu, Tunnels). Saved in Burrow for you only; the Android app opens them over SSH with the phone's own key (the direct route, so for the hosts that phone may reach by itself), at home directly and away through its WireGuard, after a fingerprint, and keeps them open in the background with a notification that stops them. They start from the direct route too, when Burrow itself cannot be reached. On a computer, the page gives the `ssh -L` line to copy.
+
 ### Fixed
 
 - Release notes as Dozzle writes them (report b5e092): "&nbsp;" and the tags `<samp>`, `<kbd>` and `<tt>` were shown as written, and the items of a list in a list stood beside the item they belong to. Entities are shown as their character, those tags as code, and a list in a list inside its item, as GitHub shows them.
 - An analysis' "Deeper analysis with Claude" (report b0f45a) says what it does: its help names the model it goes to and the key it uses, that it costs more at Anthropic's prices, and that the box is not kept; what is sent names that model, not just "Claude". An answer by another model than the one the prices in Settings are for says its tokens, no longer a cost worked out with the wrong prices. The same in a file's Ask AI.
+- A container's page checks its own image for an update (report 92c7e3): "Check for an update" in its menu, the answer said there (no newer version, a newer one, or why it could not be checked). Until now only a stack's page or all hosts at once could.
 
 ### Changed
 

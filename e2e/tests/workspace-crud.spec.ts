@@ -397,6 +397,10 @@ test('a changed dialog form closed by Escape, its X or the backdrop: asked first
 });
 
 test('a report schedule: changed and deleted', async ({ page }) => {
+  // A channel of its own, not one the docker lane's specs make (they run beside this one, a resumed run
+  // without them: the box to tick was not there, gate 2026-12-22).
+  const own = (await api<{ id: number; name: string }[]>(page, 'GET', '/api/channels')).find((c) => c.name === 'crud-schedule-ntfy') ??
+    (await api<{ id: number }>(page, 'POST', '/api/channels', { kind: 'ntfy', name: 'crud-schedule-ntfy', enabled: true, topics: [], lang: 'en', ntfy: { url: 'http://burrowtest-ntfy', topic: 'crud-schedule', openIn: 'browser' } }));
   await page.goto('/#/reports');
   await page.getByTestId('new-schedule').click();
   await fillSettled(page.locator('dialog[open]').getByLabel('Name', { exact: true }), 'crud-schedule');
@@ -435,7 +439,7 @@ test('a report schedule: changed and deleted', async ({ page }) => {
   await second.getByTestId('logsel-remove').click();
   await expect(page.getByTestId('logsel-rule')).toHaveCount(1);
   await page.getByTestId('schedule-all-channels').uncheck();
-  await page.getByTestId('schedule-channel').first().check();
+  await page.locator('label', { has: page.getByTestId('schedule-channel') }).filter({ hasText: 'crud-schedule-ntfy' }).getByTestId('schedule-channel').check();
   await page.getByTestId('schedule-only-attention').check();
   await page.getByTestId('schedule-ai').uncheck();
   await page.locator('dialog[open] details.more summary').click();
@@ -475,6 +479,7 @@ test('a report schedule: changed and deleted', async ({ page }) => {
   await expect.poll(async () => (await api<{ name: string; enabled: boolean }[]>(page, 'GET', '/api/reports/schedules')).find((x) => x.name === 'crud-schedule')?.enabled).toBe(false);
   await fromRowMenu(row, 'schedule-menu', 'schedule-remove');
   await expect(row).toHaveCount(0);
+  await api(page, 'DELETE', `/api/channels/${own.id}`);
 });
 
 test('All hosts: a user for every host that sets none, below its groups; a part of Settings (report 5c1209)', async ({ page }) => {

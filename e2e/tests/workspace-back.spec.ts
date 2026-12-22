@@ -17,6 +17,7 @@ test("a detail page opened from elsewhere: its Back leads to its overview, not t
     [`/#/stacks/${sshd}/burrowtest`, /#\/containers$/],
     [`/#/hosts/${sshd}/stats`, /#\/hosts$/],
     [`/#/hosts/${sshd}/journal`, /#\/hosts$/],
+    [`/#/hosts/${sshd}/tunnels`, /#\/hosts$/],
     [`/#/logs?t=${sshd}:burrowtest-db`, /#\/containers$/],
     ['/#/settings/audit', /#\/settings\/security$/],
   ] as const) {

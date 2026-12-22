@@ -175,6 +175,13 @@ class Bridge extends PortBridge {
   sshPublicKey = () => this.call<{ publicKey: string }>('sshPublicKey');
   /** Fetch the direct route's offline cache from Burrow now. */
   syncDirect = () => this.call('syncDirect');
+  /** Saved tunnels running on this phone (apps from 3.2.0); changes follow as "tunnels". */
+  tunnels = () => this.call<TunnelState[]>('tunnels');
+  /** Started after the fingerprint the phone's key needs: up, or failed with why (cancelled: dropped from the list). */
+  tunnelStart = (id: number) => this.call<{ state: TunnelState['state']; message: string | null; localPort: number }>('tunnelStart', { id });
+  tunnelStop = (id: number) => this.call('tunnelStop', { id });
+  /** The running tunnel in the phone's browser. */
+  tunnelOpen = (id: number) => this.call('tunnelOpen', { id });
   /** The direct route's page; with a host, a session to it right away. */
   openDirect = (hostId?: number) => this.call('openDirect', hostId ? { hostId } : {});
   setScreenshots = (allow: boolean) => this.call('setScreenshots', { allow });
@@ -256,6 +263,15 @@ class Bridge extends PortBridge {
   phoneMkdir = (dir: string, name: string) => this.call<{ path: string }>('phoneMkdir', { dir, name });
   /** A host's file (Burrow's own address) downloaded by the app into a granted folder; its progress follows as "downloads". */
   phoneSaveFrom = (p: { url: string; name: string; dir: string }) => this.call<{ id: number }>('phoneSaveFrom', p);
+}
+
+/** A saved tunnel as it runs on this phone (shared/src/tunnels.ts has the saved part). */
+export interface TunnelState {
+  id: number;
+  state: 'starting' | 'up' | 'failed';
+  message: string | null;
+  viaWireGuard: boolean;
+  localPort: number;
 }
 
 export interface WireGuardStatus {

@@ -137,6 +137,33 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
                 answer(Result.success(null))
             }
 
+            // ---- saved tunnels (3.2): run here, on the phone's 127.0.0.1, from the direct
+            // route's cache (fetched again first, for a tunnel saved a moment ago). Changes follow as "tunnels".
+            "tunnels" -> answer(Result.success(Tunnels.json()))
+
+            "tunnelStart" -> {
+                val c = cookie(origin)
+                background(answer) {
+                    runCatching { DirectStore(activity).sync(origin, c, app.wireguard.proxyFor(Uri.parse(origin).host, origin)) }
+                    val r = Tunnels.startSaved(app, activity, p.getLong("id"))
+                    BridgeProtocol.obj("state" to r.state, "message" to r.message, "localPort" to r.localPort)
+                }
+            }
+
+            "tunnelStop" -> {
+                Tunnels.stop(app, p.getLong("id"))
+                answer(Result.success(null))
+            }
+
+            "tunnelOpen" -> {
+                val r = Tunnels.get(p.getLong("id"))?.takeIf { it.state == "up" }
+                if (r == null) answer(Result.failure(IllegalStateException("the tunnel is not open")))
+                else {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Tunnels.url(r))))
+                    answer(Result.success(null))
+                }
+            }
+
             // ---- the app's own WireGuard (phase 13). The configuration goes
             // from the page to the phone only; the page never gets the key back.
 
@@ -803,6 +830,7 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
     private fun pushState(): Any? = prefs.pushEndpoint?.let { JSONObject(it) }
 
     private val downloadsChanged: () -> Unit = { emit("downloads", Downloads.json()) }
+    private val tunnelsChanged: () -> Unit = { emit("tunnels", Tunnels.json()) }
 
     // Kept by the app: cleared when this page goes, or it held the activity and its WebView (audit 2026-11-05).
     private val pushChanged: () -> Unit = { emit("pushEndpoint", pushState()) }
@@ -811,11 +839,13 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
         // A new address (or none) while the page is open: it tells Burrow.
         app.pushChanged = pushChanged
         Downloads.listeners.add(downloadsChanged)
+        Tunnels.listeners.add(tunnelsChanged)
     }
 
     /** The page's activity is gone: no more events for it. */
     fun dispose() {
         Downloads.listeners.remove(downloadsChanged)
+        Tunnels.listeners.remove(tunnelsChanged)
         if (app.pushChanged === pushChanged) app.pushChanged = null
     }
 

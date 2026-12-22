@@ -9,6 +9,7 @@
   import { retagCompose, type ComposeCheck, type ContainerState, type OpInfo, type StackInfo, type StackOp, type StackService, type StackUpdate, type TextFile } from '@burrow/shared';
   import Dialog from '../components/Dialog.svelte';
   import BottomPanel from '../components/BottomPanel.svelte';
+  import GoneList from '../components/GoneList.svelte';
   import ChangelogDialog from '../components/ChangelogDialog.svelte';
   import DiffView from '../components/DiffView.svelte';
   import HelpTip from '../components/HelpTip.svelte';
@@ -50,6 +51,8 @@
   let reviewing = $state(false);
   // Checking: started here, or still going on the server (the page opened again).
   let checkingHere = $state(false);
+  // Its containers removed or replaced in the last week, as the list below found them (none: no section).
+  let goneCount = $state(0);
   const checking = $derived(checkingHere || activity.check !== null);
   let file = $state('');
   let notesFor = $state<{ hostId: number; image: string }[] | null>(null);
@@ -399,6 +402,12 @@
       </section>
     {/if}
 
+    <!-- Its containers removed or replaced by Burrow in the last week: their last lines kept on the host (3.2). -->
+    <section class="card stack o6" aria-label={t('gone.title')} class:hidden={!goneCount} data-testid="stack-gone">
+      <h2>{t('gone.title')}</h2>
+      <GoneList hosts={[{ id: hostId, name: hostName }]} {project} oncount={(n) => (goneCount = n)} />
+    </section>
+
     {#if history.length}
       <section class="card stack o5" aria-label={t('stack.history')}>
         <h2>{t('stack.history')}</h2>
@@ -611,6 +620,7 @@
   .o3 { order: 3; }
   .o4 { order: 4; }
   .o5 { order: 5; }
+  .o6 { order: 6; }
   @media (min-width: 900px) {
     .cols {
       display: grid;

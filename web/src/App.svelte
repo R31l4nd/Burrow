@@ -42,8 +42,6 @@
   import Logs from './pages/Logs.svelte';
   import Alerts from './pages/Alerts.svelte';
   import Invite from './pages/Invite.svelte';
-  import HostStats from './pages/HostStats.svelte';
-  import HostJournal from './pages/HostJournal.svelte';
   import DockerResources from './pages/DockerResources.svelte';
   import Reports from './pages/Reports.svelte';
   import Report from './pages/Report.svelte';
@@ -72,6 +70,10 @@
   const loadSettings = () => import('./pages/Settings.svelte');
   // The phone's own files: only in the Android app, out of the first load (the bundle's cap, 2.19.0).
   const loadPhoneFiles = () => import('./pages/PhoneFiles.svelte');
+  // A host's statistics, system logs and tunnels (3.2): opened from its menu, out of the first load (the bundle's cap).
+  const loadHostStats = () => import('./pages/HostStats.svelte');
+  const loadHostJournal = () => import('./pages/HostJournal.svelte');
+  const loadHostTunnels = () => import('./pages/HostTunnels.svelte');
 
   onStepUpRequired(requestStepUp);
   onUnauthenticated(() => void refreshSession().catch(() => {}));
@@ -379,9 +381,29 @@
   {:else if section === 'hosts' && route.parts[2] === 'docker'}
     <DockerResources hostId={Number(route.parts[1])} />
   {:else if section === 'hosts' && route.parts[2] === 'journal'}
-    <HostJournal hostId={Number(route.parts[1])} />
+    {#await loadHostJournal()}
+      <div class="center-screen dim">{t('common.loading')}</div>
+    {:then m}
+      <m.default hostId={Number(route.parts[1])} />
+    {:catch err}
+      <LoadFailed message={errorMessage(err)} onretry={() => location.reload()} heading />
+    {/await}
+  {:else if section === 'hosts' && route.parts[2] === 'tunnels'}
+    {#await loadHostTunnels()}
+      <div class="center-screen dim">{t('common.loading')}</div>
+    {:then m}
+      <m.default hostId={Number(route.parts[1])} />
+    {:catch err}
+      <LoadFailed message={errorMessage(err)} onretry={() => location.reload()} heading />
+    {/await}
   {:else if section === 'hosts' && route.parts[2] === 'stats'}
-    <HostStats hostId={Number(route.parts[1])} />
+    {#await loadHostStats()}
+      <div class="center-screen dim">{t('common.loading')}</div>
+    {:then m}
+      <m.default hostId={Number(route.parts[1])} />
+    {:catch err}
+      <LoadFailed message={errorMessage(err)} onretry={() => location.reload()} heading />
+    {/await}
   {:else if section === 'hosts' && route.parts[2] === 'edit'}
     <HostForm id={Number(route.parts[1])} />
   {:else if section === 'groups' && route.parts[1] === 'all'}

@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { releaseFlags, type ComposeCheck, type ConnectResult, type Host, type OpInfo, type OpOutcome, type OpServerMessage, type RunResult, type StackInfo, type StackUpdate, type TerminalSessionInfo, type UpdatesOverview } from '@burrow/shared';
+import { releaseFlags, type ComposeCheck, type GoneContainer, type LogServerMessage, type ConnectResult, type Host, type OpInfo, type OpOutcome, type OpServerMessage, type RunResult, type StackInfo, type StackUpdate, type TerminalSessionInfo, type UpdatesOverview } from '@burrow/shared';
 import { ORIGIN, makeApp, openTerminal, setupAdmin, totpNow, waitForText, type TestApp } from '../helpers.js';
 
 // Phase 8 against real Docker: the test sshd with the docker CLI and compose
@@ -299,6 +299,43 @@ describe('image updates', () => {
     o = await t.json<UpdatesOverview>('GET', '/api/docker/updates');
     expect(o.checks.find((c) => c.image === APP_IMAGE)?.status).toBe('current');
   }, 180_000);
+
+  it('a container an update or a deploy made anew keeps its last lines on the host, read as a log of its own (3.2)', async () => {
+    const gone = await t.json<GoneContainer[]>('GET', `/api/docker/${h.id}/gone`);
+    const ours = gone.filter((g) => g.project === PROJECT);
+    // The update's, newest first; before it the deploys (GREETING, the one put back) and the stack brought down.
+    expect(ours[0]!.how).toBe('update');
+    expect(ours.map((g) => g.how)).toEqual(expect.arrayContaining(['update', 'deploy', 'down']));
+    const old = ours[0]!;
+    expect(old).toMatchObject({ name: `${PROJECT}-app-1`, service: 'app', image: APP_IMAGE, source: `gone:${old.id}:${PROJECT}-app-1` });
+    expect(old.startedAt).not.toBeNull();
+    // The container that runs now keeps nothing.
+    const now = (await sh(`docker inspect --format '{{.Id}}' ${PROJECT}-app-1`)).trim();
+    expect(gone.map((g) => g.id)).not.toContain(now);
+    const got = await new Promise<LogServerMessage[]>((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/api/docker/logs/ws?t=${encodeURIComponent(`${h.id}::${encodeURIComponent(old.source)}`)}&tail=50&follow=1`, { headers: { origin: ORIGIN, cookie: t.cookie ?? '' } });
+      const m: LogServerMessage[] = [];
+      const timer = setTimeout(() => (ws.close(), reject(new Error(`timeout: ${JSON.stringify(m)}`))), 20_000);
+      ws.on('message', (raw) => {
+        m.push(JSON.parse(String(raw)) as LogServerMessage);
+        if (m.some((x) => x.t === 'end' || x.t === 'error')) {
+          clearTimeout(timer);
+          ws.close();
+          resolve(m);
+        }
+      });
+      ws.on('error', reject);
+    });
+    expect(got.filter((x) => x.t === 'error')).toEqual([]);
+    const lines = got.flatMap((x) => (x.t === 'lines' ? x.lines : []));
+    // The old version's own words, with docker's time; read to its end, not followed.
+    // (Twice when it was restarted on its way: stopped and started above.)
+    expect(lines.length).toBeGreaterThan(0);
+    for (const l of lines) expect(l).toMatchObject({ i: 0, s: 'o', text: 'v1 up', ts: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
+    // Not a source to keep with a container or to watch.
+    const keep = await t.request('POST', `/api/docker/${h.id}/logfiles`, { container: '', path: old.source });
+    expect(keep.statusCode).toBe(400);
+  }, 60_000);
 
   it('rolls back an update whose container does not stay up', async () => {
     await publish('bad');

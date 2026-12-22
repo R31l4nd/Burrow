@@ -11,6 +11,7 @@
   import Skeleton from '../components/Skeleton.svelte';
   import LoadFailed from '../components/LoadFailed.svelte';
   import HelpTip from '../components/HelpTip.svelte';
+  import GoneList from '../components/GoneList.svelte';
   import SectionTabs from '../components/SectionTabs.svelte';
   import Sparkline from '../components/Sparkline.svelte';
   import { data, dataLoad, ensureLoaded } from '../lib/data.svelte.js';
@@ -52,6 +53,7 @@
   let down = $state<DownStack[]>([]);
   // Not read: said with Try again; the stacks brought down vanished without a word, no way left to bring them up (audit 2026-11-09).
   let downError = $state('');
+  let goneCount = $state(0);
   const readDown = () => get<DownStack[]>('/api/docker/stacks/down').then((d) => ((down = d), (downError = '')), (err: unknown) => (downError = errorMessage(err)));
   $effect(() => void readDown());
   const downShown = $derived(
@@ -479,6 +481,18 @@
   {/each}
   </div>
   {#if downError}<LoadFailed inline message={downError} onretry={readDown} />{/if}
+  <!-- Removed or replaced by Burrow in the last week: their last lines kept on the host (3.2). -->
+  {#if dockerHosts.length && stateFilter === 'all'}
+    <section class="group" data-testid="gone" class:hidden={!goneCount}>
+      <div class="ghead toolbar">
+        <div class="gmain">
+          <h2>{t('gone.title')}</h2>
+          <span class="dim small">{t('gone.what')}</span>
+        </div>
+      </div>
+      <GoneList hosts={dockerHosts.filter((h) => hostFilter === 'all' || h.id === hostFilter).map((h) => ({ id: h.id, name: h.name }))} {query} oncount={(n) => (goneCount = n)} />
+    </section>
+  {/if}
   {#if downShown.length}
     <section class="group" data-testid="stacks-down">
       <div class="ghead toolbar">

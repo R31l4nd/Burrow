@@ -967,6 +967,14 @@ test('About: an older version found is not offered as an update, and a result wi
 
 test('the audit log in words: what happened, not "auth.login"; who and from where without a stray separator; a filter (UIA-07, UIB-11)', async ({ page }) => {
   await signIn(page);
+  // A terminal opened here, among the newest entries: the other lanes' ones may be past the page by now (gate 2026-12-22).
+  await page.evaluate(async () => {
+    const hosts = (await (await fetch('/api/hosts')).json()) as { id: number; name: string }[];
+    const r = await fetch('/api/terminal/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostId: hosts.find((h) => h.name === 'test-sshd')!.id, cols: 80, rows: 24 }) });
+    if (!r.ok) throw new Error(`terminal: ${r.status}`);
+    const { id } = (await r.json()) as { id: string };
+    await fetch(`/api/terminal/sessions/${id}`, { method: 'DELETE' });
+  });
   await page.goto('/#/settings/audit');
   const entries = page.getByTestId('audit-entry');
   await expect(entries.first()).toBeVisible();

@@ -1,9 +1,9 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { Client } from 'ssh2';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ConnectResult, DeviceHostResult, DirectCache, Host } from '@burrow/shared';
+import type { ConnectResult, DeviceHostResult, DirectCache, Host, Tunnel } from '@burrow/shared';
 import { eq } from 'drizzle-orm';
-import { deviceHosts, devices, users } from '../../src/db/schema.js';
+import { deviceHosts, devices, tunnels, users } from '../../src/db/schema.js';
 import { resolveTarget } from '../../src/hosts/service.js';
 import { exec, openSsh } from '../../src/ssh/connect.js';
 import { makeApp, setupAdmin, type TestApp } from '../helpers.js';
@@ -87,6 +87,49 @@ describe('direct route', () => {
     expect(cache.hosts).toHaveLength(1);
     expect(cache.hosts[0]).toMatchObject({ id: h.id, address: SSHD_HOST, port: PORT, username: 'tester' });
     expect(cache.hosts[0]!.hostKeys.length).toBeGreaterThan(0);
+  });
+
+  it('saved tunnels (3.2): kept per person, one phone port each, handed to the app for the hosts it may reach, gone with their host', async () => {
+    const web = await t.json<Tunnel>('POST', '/api/tunnels', { hostId: h.id, name: 'Admin page', targetPort: 22, localPort: 8022 });
+    expect(web).toMatchObject({ hostId: h.id, name: 'Admin page', targetHost: '127.0.0.1', targetPort: 22, localPort: 8022, https: false });
+    // A phone port taken by another of the person's tunnels: said, with the other's name.
+    const clash = await t.request('POST', '/api/tunnels', { hostId: h.id, name: 'Other', targetPort: 80, localPort: 8022 });
+    expect(clash.statusCode).toBe(409);
+    expect(clash.json()).toMatchObject({ error: 'tunnel_port_taken', message: 'Port 8022 on the phone is taken by Admin page.' });
+    // Not a port the phone may open, not a host name.
+    expect((await t.request('POST', '/api/tunnels', { hostId: h.id, name: 'Low', targetPort: 80, localPort: 80 })).statusCode).toBe(400);
+    expect((await t.request('POST', '/api/tunnels', { hostId: h.id, name: 'Odd', targetHost: 'a b;c', targetPort: 80, localPort: 8081 })).statusCode).toBe(400);
+    const edited = await t.json<Tunnel>('PUT', `/api/tunnels/${web.id}`, { hostId: h.id, name: 'Admin page', targetHost: 'localhost', targetPort: 22, localPort: 8023, https: true });
+    expect(edited).toMatchObject({ id: web.id, targetHost: 'localhost', localPort: 8023, https: true });
+    // In the app's cache, for this host it may reach directly.
+    t.cookie = appCookie;
+    expect((await t.json<DirectCache>('GET', '/api/android/cache')).tunnels).toEqual([edited]);
+    t.cookie = browser;
+    // The phone's key may forward a port there: what a running tunnel does (the test sshd's own SSH port).
+    const banner = await new Promise<string>((resolve, reject) => {
+      const c = new Client();
+      c.on('ready', () =>
+        c.forwardOut('127.0.0.1', 0, 'localhost', 22, (err, ch) => {
+          if (err) return reject(err);
+          ch.once('data', (d: Buffer) => {
+            c.end();
+            resolve(d.toString());
+          });
+        }),
+      );
+      c.on('error', reject);
+      c.connect({ host: SSHD_HOST, port: PORT, username: 'tester', privateKey: phone.privatePem, readyTimeout: 10_000 });
+    });
+    expect(banner).toMatch(/^SSH-2\.0-/);
+    // A host deleted: its tunnels with it.
+    const other = await t.json<Host>('POST', '/api/hosts', { name: 'gone-soon', address: '192.0.2.1', port: 22, username: 'x', authMethod: 'password', password: 'x' });
+    await t.json<Tunnel>('POST', '/api/tunnels', { hostId: other.id, name: 'Gone', targetPort: 80, localPort: 8080 });
+    await t.json('DELETE', `/api/hosts/${other.id}`);
+    expect((await t.json<Tunnel[]>('GET', '/api/tunnels')).map((x) => x.name)).toEqual(['Admin page']);
+    expect(t.ctx.db.select().from(tunnels).all().map((x) => x.name)).toEqual(['Admin page']);
+    await t.json('DELETE', `/api/tunnels/${web.id}`);
+    expect(await t.json<Tunnel[]>('GET', '/api/tunnels')).toEqual([]);
+    expect((await t.request('DELETE', `/api/tunnels/${web.id}`)).statusCode).toBe(404);
   });
 
   it('unpairing takes the key off the host', async () => {

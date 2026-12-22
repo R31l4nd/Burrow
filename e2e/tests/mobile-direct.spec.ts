@@ -54,6 +54,7 @@ const CACHE: DirectCache = {
     { id: 2, name: 'Restart the media stack', command: 'docker compose -f /opt/media/compose.yaml restart', description: null, hostId: 1, groupId: null },
   ],
   groups: [],
+  tunnels: [],
 };
 
 /** The direct route's page as the app opens it, with the app's bridge stood in for. */

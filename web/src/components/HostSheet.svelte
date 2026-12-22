@@ -275,6 +275,9 @@
     {/if}
     <button class="btn" onclick={() => ((open = false), go(`/hosts/${host!.id}/stats`))} data-testid="host-stats">{t('stats.open')}</button>
     <button class="btn" onclick={() => ((open = false), go(`/hosts/${host!.id}/journal`))} data-testid="host-journal">{t('journal.open')}</button>
+    {#if admin}
+      <button class="btn" onclick={() => ((open = false), go(`/hosts/${host!.id}/tunnels`))} data-testid="host-tunnels">{t('tunnels.title')}</button>
+    {/if}
     {#if admin && host?.facts?.hasDocker}
       <button class="btn" onclick={() => ((open = false), go(`/hosts/${host!.id}/docker`))} data-testid="host-docker">{t('res.open')}</button>
     {/if}

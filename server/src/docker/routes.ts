@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
-import { CONTAINER_NAME, dockerClientMessage, parseTarget, type ContainerSample, type DockerServerMessage, type LogServerMessage, type LogTarget } from '@burrow/shared';
+import { CONTAINER_NAME, dockerClientMessage, parseTarget, type ContainerSample, type GoneContainer, type DockerServerMessage, type LogServerMessage, type LogTarget } from '@burrow/shared';
 import type { Ctx } from '../context.js';
 import { getHost } from '../hosts/service.js';
 import type { SftpPool } from '../files/pool.js';
 import { boundedSender, HttpError, idParam, parse, requireAuth } from '../http.js';
 import { exec } from '../ssh/connect.js';
+import { GONE_LIST, parseGoneList } from './gone.js';
 import { logFilesOf } from './logfiles.js';
 import { LogStream, MAX_TARGETS, SINCE_START, TIME_ARG } from './logs.js';
 import type { ContainerHistory } from './history.js';
@@ -82,7 +83,7 @@ export function parseTargets(t: string): LogTarget[] {
     .filter(Boolean)
     .map((part) => {
       // A container ("1:web") or a log file ("1:web:%2Fapp%2Fa.log", "1::%2Fvar%2Flog%2Fsyslog").
-      const target = parseTarget(part);
+      const target = parseTarget(part, { gone: true });
       if (!target) throw new HttpError(400, 'invalid_target', `Not a container or log file: ${part}`);
       return target;
     });
@@ -105,6 +106,18 @@ export function registerDockerRoutes(app: FastifyInstance, ctx: Ctx, monitor: Do
     const { name } = parse(z.object({ name: z.string().regex(CONTAINER_NAME) }), req.params);
     const { range } = parse(z.object({ range: z.enum(['day', 'week', 'month']).default('day') }), req.query);
     return history.history(hostId, name, HISTORY_RANGES[range]);
+  });
+
+  /**
+   * The containers gone from a host in the last week whose last lines a step of Burrow's kept
+   * there (gone.ts). A host that cannot be asked is an error, never "none gone".
+   */
+  app.get('/api/docker/:hostId/gone', { config: { auth: 'user' } }, async (req): Promise<GoneContainer[]> => {
+    const hostId = idParam(req, 'hostId');
+    getHost(ctx, hostId);
+    const r = await pool.with(hostId, ({ client }) => exec(client, GONE_LIST, 30_000, 1 << 20));
+    if (r.code !== 0) throw new HttpError(502, 'gone_unreadable', r.stderr.trim() || `The host answered with exit code ${r.code}.`);
+    return parseGoneList(hostId, r.stdout);
   });
 
   /**

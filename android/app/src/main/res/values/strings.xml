@@ -157,4 +157,17 @@
     <string name="widget_open_host">Open %1$s</string>
     <string name="widget_never">Open Burrow once to fill this in.</string>
     <string name="widget_sign_in">Open Burrow to sign in again.</string>
+    <string name="tunnel_channel">Tunnels</string>
+    <plurals name="tunnel_open">
+        <item quantity="one">Burrow: %1$d tunnel open</item>
+        <item quantity="other">Burrow: %1$d tunnels open</item>
+    </plurals>
+    <plurals name="tunnel_dropped_title">
+        <item quantity="one">%1$d tunnel closed</item>
+        <item quantity="other">%1$d tunnels closed</item>
+    </plurals>
+    <string name="tunnel_stop_all">Stop all</string>
+    <string name="tunnel_dropped">The connection to the host dropped. Start it again.</string>
+    <string name="tunnel_host_key">The host\'s key is not one this phone trusts. Open a terminal on it in the direct route once first.</string>
+    <string name="tunnel_port_used">Port %1$d on this phone is in use by another app.</string>
 </resources>

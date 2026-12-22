@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
  *   d1: Burrow is up, the host was given the phone's key; the app fetches its cache.
  *   d2: Burrow is down; the app still opens a terminal on the host by itself.
  *   d3: a port of the host, forwarded to the phone.
+ *   d4: a saved tunnel (3.2), from the cache: on its own port, held by the app after the screen closes.
  */
 @RunWith(AndroidJUnit4::class)
 class DirectRouteTest : WebTestBase() {
@@ -175,5 +176,41 @@ class DirectRouteTest : WebTestBase() {
         } finally {
             androidx.test.espresso.intent.Intents.release()
         }
+    }
+
+    /**
+     * A saved tunnel (android/test/enable-direct.mjs saves one: the host's SSH
+     * port on the phone's 8022), started from the direct route's cache with
+     * Burrow down: its fixed port answers with the host's SSH banner, and it
+     * stays open after the screen is gone (TunnelService), until stopped.
+     */
+    @Test
+    fun d4_savedTunnel() {
+        app.unlocked = true
+        androidx.test.espresso.intent.Intents.init()
+        try {
+            androidx.test.espresso.intent.Intents.intending(androidx.test.espresso.intent.matcher.IntentMatchers.hasAction(android.content.Intent.ACTION_VIEW))
+                .respondWith(android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK, null))
+            ActivityScenario.launch(DirectActivity::class.java).use { scenario ->
+                val web = direct(scenario)
+                waitJs(web, "document.querySelector('[data-testid=direct-tunnel-start]')")
+                screenshot("50-direct-tunnels")
+                js(web, "document.querySelector('[data-testid=direct-tunnel-start]').click()")
+                Thread.sleep(2500)
+                enterPin()
+                waitJs(web, "document.querySelector('[data-testid=direct-tunnel] .badge.ok')", 45_000) { enterPin() }
+                val url = androidx.test.espresso.intent.Intents.getIntents().last { it.action == android.content.Intent.ACTION_VIEW }.dataString!!
+                assertEquals("http://127.0.0.1:8022/", url)
+            }
+            // The screen is gone; the tunnel is not.
+            val banner = java.net.Socket("127.0.0.1", 8022).use { it.getInputStream().bufferedReader().readLine() }
+            assertEquals(true, banner.startsWith("SSH-2.0"))
+            assertEquals(1, Tunnels.open().size)
+        } finally {
+            Tunnels.stopAll(app)
+            androidx.test.espresso.intent.Intents.release()
+        }
+        assertEquals(0, Tunnels.open().size)
+        assertEquals(false, runCatching { java.net.Socket("127.0.0.1", 8022).close() }.isSuccess)
     }
 }

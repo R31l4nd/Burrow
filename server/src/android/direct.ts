@@ -12,6 +12,7 @@ import { requireStepUp } from '../auth/sessions.js';
 import { actor, HttpError, idParam, parse, requireAuth } from '../http.js';
 import { authorizedKeysCommand, exec, keysLock, openSsh, type SshTarget } from '../ssh/connect.js';
 import { storedKeys } from '../ssh/knownhosts.js';
+import { listTunnels } from './tunnels.js';
 
 // The Android app's direct SSH route (phase 5): when Burrow cannot be
 // reached, the phone connects to a host itself with its own key. That key is
@@ -344,6 +345,8 @@ export function registerDirectRoutes(app: FastifyInstance, ctx: Ctx): void {
         .filter((s) => !s.hostId || ids.has(s.hostId))
         .map((s) => ({ id: s.id, name: s.name, command: s.command, description: s.description, hostId: s.hostId, groupId: s.groupId })),
       groups: [...groups.values()].map((g) => ({ id: g.id, name: g.name, parentId: g.parentId })),
+      // The device's owner's tunnels, to the hosts this phone may reach directly.
+      tunnels: listTunnels(ctx, d.userId).filter((t) => ids.has(t.hostId)),
     };
   });
 

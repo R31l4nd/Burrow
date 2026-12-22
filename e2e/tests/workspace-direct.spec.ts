@@ -32,8 +32,15 @@ async function openDirect(page: Page, prefs: Record<string, string>) {
       hosts: [host(1, 'nas', '10.0.0.20', true), host(2, 'pve-node-with-a-rather-long-name', '192.168.1.11'), host(3, 'pi', '192.168.1.12')],
       snippets: [{ id: 1, name: 'Disk space', command: 'df -h', description: null, hostId: null, groupId: null }],
       groups: [],
+      // Saved tunnels (3.2): one to a machine behind the nas, with a long name.
+      tunnels: [
+        { id: 7, hostId: 1, name: 'Router admin page of the upstairs access point', targetHost: '192.168.1.1', targetPort: 443, localPort: 8443, https: true },
+        { id: 8, hostId: 2, name: 'Proxmox', targetHost: '127.0.0.1', targetPort: 8006, localPort: 8006, https: true },
+      ],
     };
-    const w = window as unknown as { BurrowDirect: unknown };
+    const w = window as unknown as { BurrowDirect: unknown; __tunnelCalls: string[] };
+    w.__tunnelCalls = [];
+    let states: unknown[] = [];
     const port = {
       onmessage: null as ((e: { data: string }) => void) | null,
       postMessage(raw: string) {
@@ -43,6 +50,18 @@ async function openDirect(page: Page, prefs: Record<string, string>) {
         else if (method === 'takeConnectTo') result = { hostId: null };
         else if (method === 'cache') result = cache;
         else if (method === 'forwards') result = [];
+        else if (method === 'tunnels') result = states;
+        else if (method === 'tunnelStart' || method === 'tunnelOpen' || method === 'tunnelStop') {
+          w.__tunnelCalls.push(`${method} ${String(params.id)}`);
+          if (method === 'tunnelStart') {
+            states = [{ id: params.id, state: 'up', message: null, viaWireGuard: true, localPort: 8443 }];
+            result = { state: 'up', message: null, localPort: 8443 };
+            setTimeout(() => port.onmessage?.({ data: JSON.stringify({ event: 'tunnels', data: states }) }), 10);
+          } else if (method === 'tunnelStop') {
+            states = [];
+            setTimeout(() => port.onmessage?.({ data: JSON.stringify({ event: 'tunnels', data: states }) }), 10);
+          }
+        }
         // pi: a host Burrow never saw; the others connect.
         else if (method === 'connect') result = params.hostId === 3 ? { status: 'unknown_host_key', keyType: 'ssh-ed25519', fingerprint: 'SHA256:q2Vz0mZ3x1fS3o8bQeR2n1v8sY4tW6uK9pL0aB7cD5E' } : { status: 'ok', sessionId: 's1', viaWireGuard: true, kept: true };
         else if (method === 'attach') setTimeout(() => port.onmessage?.({ data: JSON.stringify({ event: 'output', data: { sessionId: 's1', data: 'tester@nas:~$ ' } }) }), 20);
@@ -71,6 +90,17 @@ for (const [pass, size, lang, mode] of PASSES) {
     const T = (en: string, nl: string) => (lang === 'nl' ? nl : en);
     await openDirect(page, { 'burrow.locale': lang, 'burrow.appearance': JSON.stringify({ mode, accent: 'green' }) });
     await lookAt(page, `${pass}-direct-hosts`, { passes: [] });
+
+    // A saved tunnel, started from the cache and opened in the phone's browser.
+    const tunnel = page.getByTestId('direct-tunnel').filter({ hasText: 'Router admin page' });
+    await tunnel.getByTestId('direct-tunnel-start').click();
+    await expect(tunnel).toContainText(T('Open, through WireGuard', 'Open, via WireGuard'));
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __tunnelCalls: string[] }).__tunnelCalls)).toEqual(['tunnelStart 7', 'tunnelOpen 7']);
+    await lookAt(page, `${pass}-direct-tunnel-up`, { passes: [] });
+    // Stopped: Start again in its place.
+    await tunnel.getByRole('button', { name: T('Stop Router admin page of the upstairs access point', 'Router admin page of the upstairs access point stoppen') }).click();
+    await expect(tunnel.getByTestId('direct-tunnel-start')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { __tunnelCalls: string[] }).__tunnelCalls)).toContain('tunnelStop 7');
 
     // A port of a host on the phone.
     await page.getByTestId('direct-forward').first().click();

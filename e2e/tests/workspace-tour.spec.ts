@@ -284,6 +284,20 @@ async function tour(page: Page, vp: (typeof VARIANTS)[number][0], size: { width:
     },
     // Each disk's activity, and who reads and writes (report d4a9c0).
     ...diskScreens(sshd.id),
+    // Saved tunnels (3.2), on a computer: a long name, a machine behind the host; the form for a new one.
+    {
+      name: 'host-tunnels',
+      url: `/#/hosts/${sshd.id}/tunnels`,
+      ready: async (p: Page) => {
+        const tunnel = (id: number, name: string, targetHost: string, targetPort: number, localPort: number, https: boolean) => ({ id, hostId: sshd.id, name, targetHost, targetPort, localPort, https });
+        await p.route('**/api/tunnels', (r) =>
+          r.request().method() === 'GET' ? r.fulfill({ json: [tunnel(9901, 'Router admin page of the upstairs access point', '192.168.1.1', 443, 8443, true), tunnel(9902, 'Grafana', '127.0.0.1', 3000, 3000, false)] }) : r.fallback(),
+        );
+        await p.reload();
+        await expect(p.getByTestId('tunnel')).toHaveCount(2, { timeout: 20_000 });
+      },
+      open: (p: Page) => p.getByTestId('tunnel-add').click(),
+    },
     { name: 'host-journal', url: `/#/hosts/${sshd.id}/journal`, ready: (p) => expect(p.getByTestId('journal-unit').first()).toBeVisible({ timeout: 20_000 }) },
     // A host without systemd: said so, plainly, with a way to its log files; not an empty list.
     {
@@ -873,6 +887,7 @@ async function tour(page: Page, vp: (typeof VARIANTS)[number][0], size: { width:
       await page.unroute(/\/api\/snippets$/);
       await page.unroute('**/api/workspace/*/files?*');
       await page.unroute('**/api/system/log-events');
+      await page.unroute('**/api/tunnels');
       await page.unroute(/\/api\/hosts\/\d+\/smart$/);
       await unrouteDisk(page);
       await page.unroute('**/api/docker/*/containers/*/inspect');

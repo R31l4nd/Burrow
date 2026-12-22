@@ -316,7 +316,7 @@ run_step typecheck   check_typecheck
 # The page's first download stays small: CodeMirror, xterm and the QR code
 # writer load with what uses them (its main bundle went from 1.9 MB to
 # 472 KB, #149). Lower this as it shrinks, never raise it for a change.
-BUNDLE_MAX_KB=500
+BUNDLE_MAX_KB=470
 check_build() {
   $NODE npm run build || return 1
   local f kb

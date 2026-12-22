@@ -1033,6 +1033,7 @@ sizes of workspace-sizes.spec.ts.
 | 2026-12-15 gate | A report finished before the page was opened came back in the busy pill with each load, over the page | `web/src/lib/activity.test.ts :: one finished before this page first looked is not brought back by each load; one that finishes while it looks is (the 3.0 gate)` |
 | report b5e092 | Release notes as Dozzle writes them showed "&nbsp;" and "<samp>" as text and put the items of a list in a list beside them | `web/src/lib/markdown.test.ts :: release notes as Dozzle writes them (changelogithub): spaces not shown as &nbsp;, <samp> as code, a list in a list (report b5e092)` |
 | report b0f45a | The analysis' "Deeper analysis with Claude" did not say what it does: which model, with which key, what it costs, and the cost said for it was worked out with the other model's prices | `server/test/unit/ai-providers.test.ts :: streams from the configured one, or from Claude for a deeper look; a key is needed for Claude` |
+| report 92c7e3 | A container's page could not check its image for an update: only a whole stack's page or every host at once | `e2e/tests/workspace-stacks.spec.ts :: edit a compose file, review the diff, deploy; an outdated image updated automatically` |
 
 ## Retired
 
