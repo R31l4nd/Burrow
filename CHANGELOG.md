@@ -6,6 +6,12 @@ says how it was verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- Terminal: a phone's keyboard correcting a word right after keys that came quickly one after the other could take back a character too many or too few. Burrow followed those keys in its input field by a timer after each, and lost track when the next key came first.
+- Direct route page: where a saved tunnel goes is said whole (the phone's port was cut off behind a long host name), its Stop looks as on the host's Tunnels page, and a host's icon keeps its size beside a long name.
+- A removed container's log lights Containers in the menu, not Hosts. In a stack's update history on a narrow phone, "manual" or "automatic" on a line of its own starts under the date, no longer left of the text.
+
 ## [3.2.0] - 2026-12-23
 
 ### Added

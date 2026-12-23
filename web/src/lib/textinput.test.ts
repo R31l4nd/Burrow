@@ -240,6 +240,58 @@ describe('the keyboard app after a real key', () => {
     }
   });
 
+  // Real keys faster than the timer after each (a busy machine; CI 2026-12-23: one backspace too many).
+  it('real keys one right after the other: the field follows each, and is empty after Enter', () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup('');
+      const key = (key: string, bytes = key) => (t.fire('keydown', { keyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : key === 'Enter' ? 13 : 8, key }), t.send(bytes));
+      for (const ch of 'stauts') key(ch);
+      key('Backspace', '\x7f');
+      key('Backspace', '\x7f');
+      vi.runAllTimers();
+      expect(t.ta.value).toBe('stau');
+      // The keyboard's correction of the word, before the last key's timer: the word taken back whole.
+      key('s');
+      t.fire('beforeinput', { inputType: 'insertText', data: 'status ' });
+      t.ta.value = 'status ';
+      t.fire('input', { inputType: 'insertText', data: 'status ', isComposing: false });
+      expect(t.line()).toBe('status ');
+      vi.runAllTimers();
+      expect(t.ta.value).toBe('status ');
+      // Enter: xterm empties the field in its own keydown, after this one.
+      t.ta.value = '';
+      t.fire('focus', {});
+      for (const ch of 'ls') key(ch);
+      t.fire('keydown', { keyCode: 13, key: 'Enter' });
+      t.ta.value = '';
+      vi.runAllTimers();
+      expect(t.ta.value).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a character the browser puts in the field itself (a space, a capital: xterm takes it from the keypress) is there once', () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup('');
+      for (const ch of 'A B') {
+        t.fire('keydown', { keyCode: ch.charCodeAt(0), key: ch });
+        t.fire('keypress', { key: ch });
+        t.send(ch);
+        t.fire('beforeinput', { inputType: 'insertText', data: ch });
+        t.ta.value += ch;
+        t.fire('input', { inputType: 'insertText', data: ch, isComposing: false });
+      }
+      vi.runAllTimers();
+      expect(t.ta.value).toBe('A B');
+      expect(t.line()).toBe('A B');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a paste over a selection takes the selection back first', () => {
     const t = setup('');
     t.typeApp('echo old');

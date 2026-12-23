@@ -213,10 +213,10 @@
         {#each cache.tunnels as x (x.id)}
           {@const s = tunnelState(x.id)}
           <div class="list-item hrow" data-testid="direct-tunnel">
-            <span class="main"><span class="title wrap">{x.name}{#if s?.state === 'up'} <span class="badge ok">{s.viaWireGuard ? t('tunnels.upWg') : t('tunnels.up')}</span>{:else if s?.state === 'failed'} <span class="badge bad">{t('tunnels.closed')}</span>{/if}</span><span class="sub">{hostName(x.hostId)} | {x.targetHost}:{x.targetPort} -> 127.0.0.1:{x.localPort}</span></span>
+            <span class="main"><span class="title wrap">{x.name}{#if s?.state === 'up'} <span class="badge ok">{s.viaWireGuard ? t('tunnels.upWg') : t('tunnels.up')}</span>{:else if s?.state === 'failed'} <span class="badge bad">{t('tunnels.closed')}</span>{/if}</span><span class="sub whole">{hostName(x.hostId)} | {x.targetHost}:{x.targetPort} -> 127.0.0.1:{x.localPort}</span></span>
             {#if s?.state === 'up'}
               <button class="btn small" onclick={() => direct?.tunnelOpen(x.id)}>{t('tunnels.open')}</button>
-              <button class="icon-btn" aria-label={t('tunnels.stopOne', { name: x.name })} onclick={() => direct?.tunnelStop(x.id)}><Icon name="close" size={18} /></button>
+              <button class="icon-btn" aria-label={t('tunnels.stopOne', { name: x.name })} title={t('tunnels.stop')} onclick={() => direct?.tunnelStop(x.id)}><Icon name="stop" size={18} /></button>
             {:else}
               <button class="btn small" disabled={tunnelBusy !== null} onclick={() => startTunnel(x.id, x.name)} data-testid="direct-tunnel-start">{tunnelBusy === x.id ? t('tunnels.starting') : t('tunnels.start')}</button>
             {/if}

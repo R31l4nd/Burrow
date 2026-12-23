@@ -91,6 +91,9 @@ for (const [pass, size, lang, mode] of PASSES) {
     await openDirect(page, { 'burrow.locale': lang, 'burrow.appearance': JSON.stringify({ mode, accent: 'green' }) });
     await lookAt(page, `${pass}-direct-hosts`, { passes: [] });
 
+    // Where each tunnel goes said whole: the phone's port, its last part, was cut off behind a long host name (2026-12-23).
+    const cut = await page.getByTestId('direct-tunnel').locator('.sub').evaluateAll((all) => all.filter((e) => e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent));
+    expect.soft(cut).toEqual([]);
     // A saved tunnel, started from the cache and opened in the phone's browser.
     const tunnel = page.getByTestId('direct-tunnel').filter({ hasText: 'Router admin page' });
     await tunnel.getByTestId('direct-tunnel-start').click();

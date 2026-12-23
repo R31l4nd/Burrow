@@ -462,10 +462,13 @@ export async function rowActionsBeside(page: Page, where: string) {
   expect.soft(found, `a row's buttons on a line of their own under its words (${where})`).toEqual([]);
 }
 
-/** A button's icon at its own size: squeezed by a long label it shrank to a dot (report cb6da8). */
+/**
+ * An icon at its own size: squeezed by a long label it shrank to a dot in a button (report cb6da8), and
+ * beside a long host name on the direct route's page (2026-12-23), so anywhere now.
+ */
 export async function iconsWhole(page: Page, where: string) {
   const squeezed = await page.evaluate(() =>
-    [...document.querySelectorAll<SVGSVGElement>('.btn svg[width], .icon-btn svg[width], .chip svg[width]')]
+    [...document.querySelectorAll<SVGSVGElement>('svg[width]')]
       .filter((s) => s.getClientRects().length && !s.closest('[hidden]'))
       // Squeezed: wider when it may not shrink (a size the CSS gives it on purpose stays as it is).
       .filter((s) => {
@@ -476,9 +479,12 @@ export async function iconsWhole(page: Page, where: string) {
         s.style.flexShrink = before;
         return whole - was > 1;
       })
-      .map((s) => s.closest('.btn, .icon-btn, .chip')!.textContent!.trim() || s.closest('.btn, .icon-btn, .chip')!.getAttribute('aria-label') || '?'),
+      .map((s) => {
+        const by = s.closest('.btn, .icon-btn, .chip') ?? s.parentElement!;
+        return by.textContent!.trim().slice(0, 60) || by.getAttribute('aria-label') || '?';
+      }),
   );
-  expect.soft(squeezed, `icons squeezed smaller in their button (${where})`).toEqual([]);
+  expect.soft(squeezed, `icons squeezed smaller than they are (${where})`).toEqual([]);
 }
 
 /**

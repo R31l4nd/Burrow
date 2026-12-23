@@ -414,6 +414,16 @@ test('edit a compose file, review the diff, deploy; an outdated image updated au
   await expect(updates.first().locator('.imgs li')).toHaveCount(2);
   // Its head's words never over the image under it (report 71a779: "| handmatig" over it in Dutch); its buttons fill their rows.
   await updates.first().scrollIntoViewIfNeeded();
+  // Too narrow for one line: what goes to the next starts where its line does, not left of the card's text (2026-12-23).
+  const hanging = await updates.first().locator('.uhead').evaluate((e) => {
+    const was = e.style.width;
+    e.style.width = 'min-content';
+    const left = e.getBoundingClientRect().left;
+    const out = [...e.querySelectorAll('span')].filter((x) => x.getBoundingClientRect().left < left - 0.5).map((x) => x.textContent);
+    e.style.width = was;
+    return out;
+  });
+  expect.soft(hanging).toEqual([]);
   await lookAt(page, 'desktop-stack-history');
   await page.setViewportSize({ width: 390, height: 844 });
   await shoot(page, 'phone-stack-many');
@@ -546,6 +556,8 @@ test('edit a compose file, review the diff, deploy; an outdated image updated au
   await expect(page).toHaveURL(/#\/logs\?t=\d+%3A%3Agone/);
   await expect(page.locator('h1')).toHaveText(`${PROJECT}-app-1 (removed)`);
   await expect(page.getByTestId('log-line').filter({ hasText: 'v1 up' }).first()).toBeVisible({ timeout: 20_000 });
+  // A container's log: Containers in the menu, not Hosts as for a host's own logs (2026-12-23).
+  await expect.soft(page.getByRole('link', { name: 'Containers' }).first()).toHaveAttribute('aria-current', 'page');
   await shoot(page, 'desktop-gone-log');
   // Back to Containers, not Hosts: it was a container.
   await page.getByRole('button', { name: 'Back' }).click();

@@ -64,6 +64,16 @@ export function attachTextInput(root: HTMLElement, textarea: HTMLTextAreaElement
   // and ran the line; AUDIT2 TERM-03).
   let fromPaste = false;
   const mine = (e: Event) => e.target === textarea;
+  // What the last real key still has to do to the field, once xterm has had it.
+  let after: (() => void) | null = null;
+  // Done before the next key or edit too, not only by its timer: on a busy machine several keys came
+  // before the first one's timer, and all but one of their characters were missing from the field, or
+  // one stayed in it after Enter (CI 2026-12-23).
+  const settle = () => {
+    const f = after;
+    after = null;
+    f?.();
+  };
 
   const startOver = () => {
     textarea.value = '';
@@ -93,6 +103,8 @@ export function attachTextInput(root: HTMLElement, textarea: HTMLTextAreaElement
   const onBeforeInput = (e: InputEvent) => {
     if (!mine(e)) return;
     e.stopPropagation();
+    // Not when it is the last key's own character, which the browser is about to put in itself.
+    if (!pressed) settle();
     if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') fromPaste = true;
     // Enter: sent as Enter, and the line is done (a fresh start for the keyboard).
     if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
@@ -138,6 +150,7 @@ export function attachTextInput(root: HTMLElement, textarea: HTMLTextAreaElement
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (!mine(e)) return;
+    settle();
     // 229: "the keyboard is composing", no real key. xterm would diff the
     // textarea after it; the input event does that here.
     if (e.keyCode === 229 || e.isComposing) {
@@ -152,7 +165,7 @@ export function attachTextInput(root: HTMLElement, textarea: HTMLTextAreaElement
     if (e.ctrlKey || e.altKey || e.metaKey || NAVIGATION.has(e.key)) return void startOver();
     // Another real key: xterm sends it. Whatever it does to the textarea is not typing.
     const before = textarea.value;
-    setTimeout(() => {
+    const own = () => {
       // xterm sent the key's character and kept it out of the field (it cancels the key): put it
       // in, so the field holds what the shell got. A keyboard app that types letters as keys (FUTO
       // in Firefox) counts on them being there: its correction replaces the word where it thinks
@@ -164,12 +177,18 @@ export function attachTextInput(root: HTMLElement, textarea: HTMLTextAreaElement
       }
       given = textarea.value;
       if (textarea.value.length > MAX_KEPT) startOver();
-    });
+    };
+    after = own;
+    // Its own only: an earlier key's timer may come before the browser has put this one's character in.
+    setTimeout(() => after === own && settle());
   };
   const onKeyPress = (e: KeyboardEvent) => {
     if (mine(e)) pressed = true;
   };
-  const onFocus = () => (given = textarea.value);
+  const onFocus = () => {
+    settle();
+    given = textarea.value;
+  };
 
   const opts = { capture: true };
   root.addEventListener('beforeinput', onBeforeInput as EventListener, opts);

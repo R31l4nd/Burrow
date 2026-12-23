@@ -1353,6 +1353,10 @@ test("a finger in a tmux of the person's own attached in a session without Burro
   await swipe();
   await expect(rows).toContainText("got:$'\\E[A'");
   await expect(layer).toHaveCount(0);
+  // The swipe's other Up keys reached the shell after the pager: the command they brought back is wiped,
+  // the next one was typed behind it (gate 2026-12-23).
+  await page.locator('[data-testid=terminal] textarea').focus();
+  await page.keyboard.press('Control+u');
   for (const mouse of ['off', 'on']) {
     await typeLine(`tmux -f /dev/null new-session -s mem-${mouse}-e2e \\; set -g mouse ${mouse}`);
     await page.waitForTimeout(1000);

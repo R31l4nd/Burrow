@@ -418,8 +418,7 @@
               <div class="uhead">
                 <span class="res {u.result}">{resultText(u)}</span>
                 <!-- Its parts whole: wrapped inside one, its end lay over the image under it in Edge (report 71a779). -->
-                <span class="dim small nowrap">{dateTime(u.startedAt)} |</span>
-                <span class="dim small nowrap">{u.auto ? t('stack.auto') : t('stack.manual')}</span>
+                <span class="when dim small"><span class="nowrap">{dateTime(u.startedAt)} |</span><span class="nowrap">{u.auto ? t('stack.auto') : t('stack.manual')}</span></span>
               </div>
               {#if u.images.length}
                 <ul class="imgs">
@@ -692,9 +691,11 @@
     gap: 2px 10px;
     overflow-wrap: normal;
   }
-  /* The date's "|" and its source a space apart, as anywhere else. */
-  .uhead > .res + span + span {
-    margin-left: -6px;
+  /* The date's "|" and its source a space apart, as anywhere else; on a line of its own, right under the date. */
+  .when {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
   }
   .imgs {
     list-style: none;

@@ -240,8 +240,9 @@
   let railSheet = $state(false);
   // A page that takes the whole screen (a terminal, an editor, an app): the
   // rail narrows to its icons on a computer and the bar goes on a phone.
-  // Logs of a host itself (its journals, its log files) belong to Hosts in the rail, a container's to Containers.
-  const hostLogs = $derived(section === 'logs' && (route.query.t ?? '').split(',').every((x) => /^\d+::/.test(x.trim())));
+  // Logs of a host itself (its journals, its log files) belong to Hosts in the rail, a container's to
+  // Containers, a removed container's kept log ("1::gone:...") too.
+  const hostLogs = $derived(section === 'logs' && (route.query.t ?? '').split(',').every((x) => /^\d+::(?!gone(:|%3A))/i.test(x.trim())));
   // A tablet upright (720-899 px): the rail too, as icons, rather than a phone's bar across the bottom (decision 27).
   const tabletQuery = typeof window !== 'undefined' ? window.matchMedia('(min-width: 720px) and (max-width: 899px)') : null;
   const tablet = $state({ on: tabletQuery?.matches ?? false });

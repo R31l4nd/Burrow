@@ -1182,10 +1182,8 @@ details[open] > summary {
   cursor: pointer;
   text-decoration: none;
 }
-/* An icon keeps its size beside a long label (report cb6da8: squeezed to a dot). */
-.btn > svg,
-.icon-btn > svg,
-.chip > svg {
+/* An icon keeps its size beside a long label (report cb6da8: squeezed to a dot), in a row as in a button. */
+svg[width] {
   flex: none;
 }
 
