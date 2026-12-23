@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
 // The setup project claims the fresh instance once; the others sign in with
 // the passkey it registered.
 // The specs that use the host with real Docker: their own lane (projects below).
-const DOCKER_LANE = /workspace-(alerts|buttons|containers|extras|failures|logranges|panel|reports|stacks)\.spec\.ts/;
+const DOCKER_LANE = /workspace-(alerts|containers|extras|failures|logranges|panel|reports|stacks)\.spec\.ts/;
 // A spec that needs nothing the others make and makes nothing they read, beside both lanes: the
 // phone's own files (the app's stand-in) took 4 of the desktop lane's 36 minutes (audit 2026-12-15 A9).
 const SIDE_LANE = /workspace-phonefiles\.spec\.ts/;

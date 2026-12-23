@@ -13,6 +13,7 @@ says how it was verified.
 
 ### Fixed
 
+- Terminal, Panes: "A new session in a new pane" is offered while a pane is free, also when open sessions could fill it; before, someone with many sessions open could not start a fresh one from there.
 - Release notes as Dozzle writes them (report b5e092): "&nbsp;" and the tags `<samp>`, `<kbd>` and `<tt>` were shown as written, and the items of a list in a list stood beside the item they belong to. Entities are shown as their character, those tags as code, and a list in a list inside its item, as GitHub shows them.
 - An analysis' "Deeper analysis with Claude" (report b0f45a) says what it does: its help names the model it goes to and the key it uses, that it costs more at Anthropic's prices, and that the box is not kept; what is sent names that model, not just "Claude". An answer by another model than the one the prices in Settings are for says its tokens, no longer a cost worked out with the wrong prices. The same in a file's Ask AI.
 - A container's page checks its own image for an update (report 92c7e3): "Check for an update" in its menu, the answer said there (no newer version, a newer one, or why it could not be checked). Until now only a stack's page or all hosts at once could.

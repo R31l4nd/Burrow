@@ -279,11 +279,12 @@ test('a big stack takes one of the two columns like the others, not both (report
 });
 
 test("a container's details open on a phone held sideways: they scroll in their own part, the log stays in reach (report 5d0b33)", async ({ page }) => {
+  // The phone of the report, sideways: set on the empty page, before the app runs in it (resized
+  // signed in, under the gate's load, it hung there twice, 2026-12-23).
+  await page.setViewportSize({ width: 698, height: 434 });
   await signIn(page);
   const hosts = await api<{ id: number; address: string }[]>(page, 'GET', '/api/hosts');
   const id = hosts.find((h) => h.address === DOCKER_HOST)!.id;
-  // The phone of the report, sideways.
-  await page.setViewportSize({ width: 698, height: 434 });
   await page.goto(`/#/containers/${id}/burrowtest-web`);
   await expect(page.getByTestId('log-line').first()).toBeVisible({ timeout: 20_000 });
   await page.getByTestId('container-info').click();

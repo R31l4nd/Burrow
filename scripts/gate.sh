@@ -107,6 +107,9 @@ run_step() {
   fi
   local fp
   fp="$(inputs_of "$name")"
+  # The integration tests write the list of routes the routes step reads: not reused without it
+  # (a new snapshot has no coverage/, its gate state came along: routes failed, 2026-12-23).
+  if [ "$name" = integration ] && [ ! -s coverage/routes-all.txt ]; then fp=""; fi
   if [ -n "${RESUME:-}" ] && [ -n "$fp" ] && [ "$(cat "$STATE/$name" 2>/dev/null)" = "$fp" ]; then
     STEPS+=("$name"); RESULTS+=("REUSED"); DURS+=("-"); echo "    REUSED (inputs as when it passed)"
     return

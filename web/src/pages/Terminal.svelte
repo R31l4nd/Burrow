@@ -649,8 +649,9 @@
     {#each Array.from({ length: fit }, (_, i) => i + 1) as n (n)}
       <button class="btn" aria-pressed={shown.length === n} disabled={n > shown.length + spare.length} onclick={() => setPanes(n)} data-testid="term-layout-n">{t('term.layoutN', { n })}</button>
     {/each}
-    {#if shown.length + spare.length < fit}
-      <p class="dim small">{t('term.layoutFew')}</p>
+    {#if shown.length + spare.length < fit}<p class="dim small">{t('term.layoutFew')}</p>{/if}
+    <!-- A new one while a pane is free, also with open sessions enough to fill it: one may want a fresh shell, not another open one (CI 2026-12-22). -->
+    {#if shown.length < fit}
       <button class="btn" disabled={splitting} onclick={() => void newPane()} data-testid="term-layout-new">{t('term.layoutNew')}</button>
     {/if}
   </div>

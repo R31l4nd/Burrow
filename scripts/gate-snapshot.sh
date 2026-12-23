@@ -113,7 +113,9 @@ case "${1:-}" in
   prepare)
     # A snapshot without its gate (to look at it). Not over one that passed and waits for its
     # commit: that took the passed tree away once, for the tree as it was later (FORCE=1 to).
-    if [ -z "${FORCE:-}" ] && [ -e "$SNAP/.gate/snapshot-passed" ] && [ "$(snapshot_tree_of "$SNAP")" = "$(cat "$SNAP/.gate/snapshot-passed")" ]; then
+    # Committed already (main's tree is the one that passed): nothing to lose (it refused after a commit, 2026-12-22).
+    if [ -z "${FORCE:-}" ] && [ -e "$SNAP/.gate/snapshot-passed" ] && [ "$(snapshot_tree_of "$SNAP")" = "$(cat "$SNAP/.gate/snapshot-passed")" ] &&
+      [ "$(git -C "$ROOT" rev-parse 'main^{tree}')" != "$(cat "$SNAP/.gate/snapshot-passed")" ]; then
       echo "the snapshot in $SNAP passed its gate and is not committed: commit it first (or FORCE=1)"
       exit 1
     fi

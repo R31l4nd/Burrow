@@ -967,21 +967,15 @@ test('About: an older version found is not offered as an update, and a result wi
 
 test('the audit log in words: what happened, not "auth.login"; who and from where without a stray separator; a filter (UIA-07, UIB-11)', async ({ page }) => {
   await signIn(page);
-  // A terminal opened here, among the newest entries: the other lanes' ones may be past the page by now (gate 2026-12-22).
-  await page.evaluate(async () => {
-    const hosts = (await (await fetch('/api/hosts')).json()) as { id: number; name: string }[];
-    const r = await fetch('/api/terminal/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostId: hosts.find((h) => h.name === 'test-sshd')!.id, cols: 80, rows: 24 }) });
-    if (!r.ok) throw new Error(`terminal: ${r.status}`);
-    const { id } = (await r.json()) as { id: string };
-    await fetch(`/api/terminal/sessions/${id}`, { method: 'DELETE' });
-  });
   await page.goto('/#/settings/audit');
   const entries = page.getByTestId('audit-entry');
   await expect(entries.first()).toBeVisible();
   await expect(entries.filter({ hasText: 'Signed in' }).first()).toBeVisible();
   await expect(page.locator('.page')).not.toContainText('auth.login');
   await expect(page.locator('.page')).not.toContainText(/\| -? ?\|/);
-  await page.getByTestId('audit-filter').fill('terminal opened');
-  await expect(entries.first()).toContainText('Terminal opened');
-  await expect(entries.filter({ hasNotText: 'Terminal opened' })).toHaveCount(0);
+  // Filtered on what this test did itself, at the top of the log: another lane's entries may have pushed
+  // older ones past the page (gate 2026-12-22), and a terminal opened here would race the terminal tests.
+  await page.getByTestId('audit-filter').fill('signed in');
+  await expect(entries.first()).toContainText('Signed in');
+  await expect(entries.filter({ hasNotText: 'Signed in' })).toHaveCount(0);
 });

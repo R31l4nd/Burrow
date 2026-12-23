@@ -605,6 +605,17 @@ test('split terminals on a wide screen: panes side by side, kept after a reload,
   await expect(pane(1)).toHaveAttribute('aria-label', mine);
   await expect(pane(0)).toHaveAttribute('aria-label', left!);
   expect(await sessions()).toBe(before3);
+  // Open sessions enough for the panes still free (other lanes open theirs too, CI 2026-12-22):
+  // a new one is still offered, not only the open ones.
+  const tabsNow = await page.getByTestId('term-tab').count();
+  await page.evaluate(async () => {
+    const hosts = (await (await fetch('/api/hosts')).json()) as { id: number; name: string }[];
+    for (let i = 0; i < 2; i++) {
+      const r = await fetch('/api/terminal/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostId: hosts.find((h) => h.name === 'test-sshd')!.id, tmux: 'never' }) });
+      if (!r.ok) throw new Error(`terminal: ${r.status}`);
+    }
+  });
+  await expect.poll(() => page.getByTestId('term-tab').count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(tabsNow + 2);
   // A third: a new one asked for by name (an open one could be another spec's).
   await page.getByTestId('term-split').click();
   await panes.getByTestId('term-layout-new').click();

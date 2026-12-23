@@ -19,7 +19,19 @@ const api = <T,>(page: Page, method: string, url: string, body?: unknown) =>
     [method, url, body] as const,
   ) as Promise<T>;
 
-const dockerHost = async (page: Page) => (await api<{ id: number; address: string }[]>(page, 'GET', '/api/hosts')).find((h) => h.address === DOCKER_HOST)!.id;
+// The host on the real Docker: made here when the docker lane, beside this one, has not made it yet
+// (a resumed gate ran this spec without it, 2026-12-22; in that lane its terminals raced the terminal tests).
+async function dockerHost(page: Page): Promise<number> {
+  const known = await api<{ id: number; address: string }[]>(page, 'GET', '/api/hosts');
+  const h = known.find((x) => x.address === DOCKER_HOST) ?? (await api<{ id: number }>(page, 'POST', '/api/hosts', { name: 'docker-real', address: DOCKER_HOST, username: 'tester', authMethod: 'password', password: 'burrow-test-password' }));
+  let r = await api<{ status: string; fingerprint?: string }>(page, 'POST', `/api/hosts/${h.id}/test`);
+  if (r.status === 'unknown_host_key') {
+    await api(page, 'POST', `/api/hosts/${h.id}/trust`, { fingerprint: r.fingerprint });
+    r = await api(page, 'POST', `/api/hosts/${h.id}/test`);
+  }
+  expect(r.status).toBe('ok');
+  return h.id;
+}
 
 test.beforeEach(async ({ page }) => {
   await sayYes(page);
