@@ -6,6 +6,8 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-23
+
 ### Added
 
 - Logs of removed containers: a deploy, an update, a rollback, a stack taken down or a container removed from Burrow keeps the last 5000 lines (at most 2 MB) of each container it takes away, on the host, for a week. Its stack's page and Containers list them under "Removed in the last week"; one opens in the usual log view, to read, search and analyse, not to follow. What went wrong in the old container after a failed update is still there.
@@ -25,6 +27,11 @@ says how it was verified.
 ### Security
 
 - Vite 8.3.8: a critical advisory (GHSA-p4f5-76q4-ffq7) for its development server, reachable over the network. Only the development setup runs it (`make dev`); the image serves the built web app, without Vite.
+- npm audit: semver 7.8.6 and postcss-selector-parser 7.2.1 (moderate advisories). The exceptions for braces and picomatch are gone, both advisories were withdrawn. Two in domutils (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr) are let through until 2027-01-31: it is only under the editor's Markdown language service, which Burrow never starts.
+
+### Verified
+
+- The gate, the Android app's test on an emulator (with the update from the release before), and a fresh install. Logs of removed containers: an update and a stack taken down on a real Docker each leave one, listed and opened (server tests, e2e). Tunnels: on the emulator, a saved one started with Burrow down gives the SSH server's banner on the phone's own port, also after its screen is closed, and nothing after it is stopped; the pages in a browser with the app's side played (e2e). Not tested: a tunnel away from home through WireGuard on a real phone.
 
 ## [3.1.1] - 2026-12-16
 

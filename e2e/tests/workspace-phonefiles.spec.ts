@@ -629,7 +629,8 @@ test('"All files" in the app (report 862305): off until switched on after a warn
     st.granted = false;
     st.refuse = true;
   });
-  await box.check();
+  // Not check(): that wants the box on after the click, and the refusal may have it off again by then (gate 2026-12-23).
+  await box.click();
   await expect(page.getByText('Android did not allow "All files access": nothing changed.')).toBeVisible();
   await expect(box).not.toBeChecked();
   await page.evaluate(() => sessionStorage.removeItem('__all'));

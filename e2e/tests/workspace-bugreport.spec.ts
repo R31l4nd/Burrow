@@ -321,7 +321,8 @@ test('on a computer the rail at the left runs down the whole picture of a long p
     new MutationObserver(() => w.__rail.push(nav.getAttribute('style') ?? '')).observe(nav, { attributes: true, attributeFilter: ['style'] });
   });
   await page.getByTestId('bug-button').click();
-  await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible();
+  // The dialog comes once the picture is made: of a page this long, on a busy machine, past 5 s (gate 2026-12-23).
+  await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible({ timeout: 20_000 });
   const styles = await page.evaluate(() => (window as unknown as { __rail: string[] }).__rail);
   expect(styles.some((x) => x.includes('top: 0') && x.includes('bottom: 0'))).toBe(true);
   // In the picture itself: the rail at the top and at the very bottom.
