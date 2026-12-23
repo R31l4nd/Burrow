@@ -1,8 +1,17 @@
 # Advisories the gate's image step (scripts/gate.sh, trivy) lets through,
 # each with why it cannot do harm here and until when; then it fails again.
-# None at the moment. An entry looks like this (trivy's .trivyignore.yaml):
+# An entry looks like this (trivy's .trivyignore.yaml):
 #   - id: CVE-YYYY-NNNNN
 #     paths: ["usr/local/bin/<tool>"]
 #     statement: "why it cannot do harm here"
 #     expired_at: YYYY-MM-DD
-vulnerabilities: []
+vulnerabilities:
+  # domutils 3.2.2 (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr; npm audit's side in scripts/audit-allow.json).
+  - id: CVE-2026-145164
+    paths: ["app/node_modules/domutils/package.json"]
+    statement: "Only under vscode-markdown-languageservice (node-html-parser, css-select), which comes with vscode-langservers-extracted; Burrow never starts its Markdown server (server/src/lsp/servers.ts). The fix is domutils 4.1, which css-select 5 under node-html-parser 6 cannot take."
+    expired_at: 2027-01-31
+  - id: CVE-2026-145165
+    paths: ["app/node_modules/domutils/package.json"]
+    statement: "Only under vscode-markdown-languageservice (node-html-parser, css-select), which comes with vscode-langservers-extracted; Burrow never starts its Markdown server (server/src/lsp/servers.ts). The fix is domutils 4.1, which css-select 5 under node-html-parser 6 cannot take."
+    expired_at: 2027-01-31
