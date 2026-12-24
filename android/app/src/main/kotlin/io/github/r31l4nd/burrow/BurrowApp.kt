@@ -22,12 +22,14 @@ class BurrowApp : Application() {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     // Battery: out of sight for a minute, the tunnel goes down, unless a
-    // transfer still needs it or a direct session is kept open on purpose;
+    // transfer still needs it, a direct session is kept open on purpose or a
+    // saved tunnel runs through it (its page is in the browser: the app is
+    // out of sight then, and it stopped after a minute; 2026-12-24);
     // coming back decides again, home or away.
     private val tunnelIdle: Runnable = object : Runnable {
         override fun run() {
             if (started > 0) return
-            if (TransferService.busy() || KeepAlive.wanted()) main.postDelayed(this, tunnelIdleMs) else if (wireguard.active) wireguard.stopSoon()
+            if (TransferService.busy() || KeepAlive.wanted() || Tunnels.overWireGuard()) main.postDelayed(this, tunnelIdleMs) else if (wireguard.active) wireguard.stopSoon()
         }
     }
 

@@ -6,7 +6,7 @@ import type { Ctx } from '../context.js';
 import { appSettings, channels, devices, pushSubscriptions } from '../db/schema.js';
 import { HttpError, originOf, secretFor } from '../http.js';
 import { ntfyRequest, pageLink } from './ntfy.js';
-import { pushDeviceCount, sendPush } from './push.js';
+import { pushDeviceCount, sendClose, sendPush } from './push.js';
 
 // Notification channels. Each stores its settings as JSON with its secrets
 // sealed (the ntfy token, the SMTP password, the Discord webhook address, the
@@ -282,6 +282,11 @@ export class Notifier {
   /** Straight to one person's devices (their test), whatever the channels. */
   pushTo(userId: number, n: Notice): ReturnType<typeof sendPush> {
     return sendPush(this.ctx, n, this.deps.fetch ?? fetch, userId);
+  }
+
+  /** What pushTo showed there, taken away again. */
+  closeOn(userId: number, n: Pick<Notice, 'topic' | 'page'>): ReturnType<typeof sendClose> {
+    return sendClose(this.ctx, userId, n, this.deps.fetch ?? fetch);
   }
 
   /** How many channels took it, and which failed. No channel for the topic: sent 0. */

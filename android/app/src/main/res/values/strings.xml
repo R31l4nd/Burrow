@@ -168,6 +168,7 @@
     </plurals>
     <string name="tunnel_stop_all">Stop all</string>
     <string name="tunnel_dropped">The connection to the host dropped. Start it again.</string>
+    <string name="tunnel_idle">Nothing used it for half an hour. Start it again when you need it.</string>
     <string name="tunnel_host_key">The host\'s key is not one this phone trusts. Open a terminal on it in the direct route once first.</string>
     <string name="tunnel_port_used">Port %1$d on this phone is in use by another app.</string>
 </resources>

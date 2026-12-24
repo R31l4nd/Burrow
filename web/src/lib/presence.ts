@@ -9,7 +9,15 @@ let lastInput = Date.now();
 if (typeof window !== 'undefined') {
   const mark = () => (lastInput = Date.now());
   for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel']) window.addEventListener(e, mark, { capture: true, passive: true });
+  // The page brought in front is someone's doing too.
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && mark());
 }
+
+/** The app brought in front (Android): someone is here. */
+export const hereNow = (): void => void (lastInput = Date.now());
+
+/** Someone was here until now, not only a screen left on: what it showed has been read. */
+export const hereLately = (now = Date.now(), last = lastInput): boolean => now - last < AWAY_MS;
 
 export function seenHere(o: { visible: boolean; paused: boolean; touch: boolean; lastInput: number; now: number }): boolean {
   if (!o.visible || o.paused) return false;

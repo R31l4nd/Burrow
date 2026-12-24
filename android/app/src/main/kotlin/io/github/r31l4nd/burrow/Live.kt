@@ -14,6 +14,7 @@ import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -73,6 +74,27 @@ object Live {
     /** Waits after a connection ended, in seconds: soon at first, then less often (a Burrow restarting). */
     fun backoff(failures: Int): Int = listOf(2, 5, 15, 30, 60).getOrElse(failures) { 60 }
 
+    /**
+     * Seconds between Burrow's signs of life. Each one wakes the phone, all day and night: every 45 s
+     * was some two thousand a day (2026-12-24). Few proxies keep a connection quiet for minutes
+     * though (nginx itself: 60 s; SWAG: 240 s), so seldom first, and often where that is cut.
+     */
+    const val SELDOM = 200
+    const val OFTEN = 45
+
+    /**
+     * A connection that ended by itself while Burrow still answers: quiet for close to a minute or
+     * more, a proxy closed it for that. Shorter, it is something else (Burrow restarting, the Wi-Fi).
+     */
+    fun cutWhileQuiet(quietMs: Long, beat: Int): Boolean = beat == SELDOM && quietMs in 50_000L..(SELDOM * 1000L)
+
+    /** When something last came over the connection held now (SystemClock.elapsedRealtime); 0: none held. */
+    @Volatile
+    var heard = 0L
+
+    /** Connected and heard of within one sign of life and a bit: what a check would ask is known already. */
+    fun holds(heard: Long, now: Long): Boolean = heard > 0 && now - heard < (SELDOM + 60) * 1000L
+
     /** The notification's line for each state. */
     enum class State { CONNECTING, HOME, AWAY }
 }
@@ -123,6 +145,7 @@ class LiveService : Service() {
 
     private fun loop() {
         var failures = 0
+        var cuts = 0
         val show = { s: Live.State ->
             if (s != state) {
                 state = s
@@ -136,11 +159,18 @@ class LiveService : Service() {
                 // Away (or Burrow down): nothing held open; looked at again on another network, or in a while.
                 show(Live.State.AWAY)
                 failures = 0
+                cuts = 0
                 pause(15 * 60)
                 continue
             }
-            val connected = listen(origin) { show(Live.State.HOME) }
+            val beat = if (prefs.liveOften == origin) Live.OFTEN else Live.SELDOM
+            val connected = listen(origin, beat) { show(Live.State.HOME) }
+            val quiet = if (Live.heard > 0) SystemClock.elapsedRealtime() - Live.heard else 0
+            Live.heard = 0
             if (!running) break
+            // Twice in a row, and Burrow there at once: its proxy does not wait that long.
+            cuts = if (connected && Live.cutWhileQuiet(quiet, beat) && WireGuard.reachable(origin)) cuts + 1 else 0
+            if (cuts >= 2) prefs.liveOften = origin
             if (connected) failures = 0 else failures++
             show(Live.State.CONNECTING)
             pause(Live.backoff(failures))
@@ -150,17 +180,19 @@ class LiveService : Service() {
     }
 
     /** One connection, until it ends: true when it got as far as an answer. */
-    private fun listen(origin: String, onOpen: () -> Unit): Boolean {
+    private fun listen(origin: String, beat: Int, onOpen: () -> Unit): Boolean {
         val prefs = Prefs(this)
         val cookie = runCatching { CookieManager.getInstance().getCookie(origin) }.getOrNull()
         val withCookie = !prefs.widgetSignIn && cookie != null
         val path = if (withCookie) "/api/widget/live" else "/api/widget/device/live"
         val header = if (withCookie) null else prefs.deviceId?.let { id -> runCatching { WidgetKey.header(origin, id, System.currentTimeMillis()) }.getOrNull() } ?: return false
-        return runCatching {
-            val c = Hops.open("$origin$path", null) { c, _ ->
+        var answered = false
+        runCatching {
+            // An older Burrow does not know "beat" and says it is there every 45 s.
+            val c = Hops.open("$origin$path?beat=$beat", null) { c, _ ->
                 c.connectTimeout = 10_000
-                // Burrow sends a line at least every 45 s: nothing for longer, the connection is gone.
-                c.readTimeout = 120_000
+                // Nothing for longer than that and a bit: the connection is gone.
+                c.readTimeout = (beat + 60) * 1000
                 c.setRequestProperty("Accept", "text/event-stream")
                 if (withCookie) c.setRequestProperty("Cookie", cookie) else c.setRequestProperty("X-Burrow-Widget", header)
             }
@@ -168,25 +200,27 @@ class LiveService : Service() {
             try {
                 when (c.responseCode) {
                     200 -> {
+                        answered = true
+                        Live.heard = SystemClock.elapsedRealtime()
                         onOpen()
                         val events = Live.Events { data -> runCatching { Widget.took(this, JSONObject(data)) } }
                         c.inputStream.bufferedReader().use { r ->
-                            while (running) events.line(r.readLine() ?: break)
+                            while (running) {
+                                val l = r.readLine() ?: break
+                                Live.heard = SystemClock.elapsedRealtime()
+                                events.line(l)
+                            }
                         }
-                        true
                     }
                     // Its sign-in ran out (seven days unused): the widget's own key next time.
-                    401 -> {
-                        prefs.widgetSignIn = true
-                        false
-                    }
-                    else -> false
+                    401 -> prefs.widgetSignIn = true
                 }
             } finally {
                 conn = null
                 c.disconnect()
             }
-        }.getOrDefault(false)
+        }
+        return answered
     }
 
     private fun notification(state: Live.State): Notification {
@@ -224,6 +258,7 @@ class LiveService : Service() {
         callback = null
         conn?.let { c -> Thread { runCatching { c.disconnect() } }.start() }
         thread?.interrupt()
+        Live.heard = 0
         super.onDestroy()
     }
 

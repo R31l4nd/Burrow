@@ -1,5 +1,5 @@
 import type { PushDevice } from '@burrow/shared';
-import { android } from './android.js';
+import { android, type PushAddress } from './android.js';
 import { del, get, post } from './api.js';
 import { locale } from './i18n/index.svelte.js';
 
@@ -39,8 +39,8 @@ function label(): string {
   return `${br} | ${os}`;
 }
 
-async function tell(kind: 'webpush' | 'unifiedpush', endpoint: string, p256dh: string, auth: string): Promise<void> {
-  const d = await post<PushDevice>('/api/push/devices', { kind, label: label(), endpoint, p256dh, auth, lang: locale() });
+async function tell(kind: 'webpush' | 'unifiedpush', endpoint: string, p256dh: string, auth: string, closes = false): Promise<void> {
+  const d = await post<PushDevice>('/api/push/devices', { kind, label: label(), endpoint, p256dh, auth, lang: locale(), closes });
   remember(d.id);
   push.on = true;
 }
@@ -55,13 +55,13 @@ export async function checkPush(): Promise<void> {
   const mine = remembered();
   const known = mine === null ? false : (await get<PushDevice[]>('/api/push/devices')).some((d) => d.id === mine);
   if (android) {
-    const s = (await android.pushState()) as { url: string; p256dh: string; auth: string } | null;
+    const s = await android.pushState();
     if (s && mine !== null && !known) {
       // Removed in Burrow on purpose: off here too, not registered again behind its back.
       remember(null);
       await android.pushUnregister().catch(() => {});
       push.on = false;
-    } else if (s) await tell('unifiedpush', s.url, s.p256dh, s.auth);
+    } else if (s) await tell('unifiedpush', s.url, s.p256dh, s.auth, s.closes);
     else push.on = false;
     return;
   }
@@ -104,7 +104,30 @@ export async function pushOff(): Promise<void> {
 }
 
 /** The app's distributor gave a (new) address, or took it back. */
-export async function pushEndpoint(s: { url: string; p256dh: string; auth: string } | null): Promise<void> {
-  if (s) await tell('unifiedpush', s.url, s.p256dh, s.auth);
+export async function pushEndpoint(s: PushAddress | null): Promise<void> {
+  if (s) await tell('unifiedpush', s.url, s.p256dh, s.auth, s.closes);
   else push.on = false;
+}
+
+// ---- A waiting session looked at: its notification goes (3.3), instead of sending one there again.
+
+const CALLS = 'sessions:/term/';
+
+/** This browser's notifications of sessions that called, as push-sw.js tags them. */
+async function callNotices(): Promise<(Notification & { timestamp?: number })[]> {
+  if (!browserPush || Notification.permission !== 'granted') return [];
+  const reg = await navigator.serviceWorker.getRegistration('/push-sw.js');
+  return ((await reg?.getNotifications()) ?? []).filter((n) => n.tag.startsWith(CALLS));
+}
+
+/** The session is on the screen here. An app from before 3.3.0 does not know the question: its notification stays. */
+export function closeCallNotice(id: string): void {
+  if (android) void android.sessionSeen(id).catch(() => {});
+  else void callNotices().then((all) => all.filter((n) => n.tag === CALLS + id).forEach((n) => n.close()), () => {});
+}
+
+/** Of sessions that no longer wait (answered on another device) as of `asked`: closed; one that came since stays. */
+export function closeAnswered(waiting: string[], asked: number): void {
+  const keep = new Set(waiting.map((id) => CALLS + id));
+  void callNotices().then((all) => all.filter((n) => !keep.has(n.tag) && (n.timestamp ?? asked) < asked).forEach((n) => n.close()), () => {});
 }

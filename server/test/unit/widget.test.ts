@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { Host, WidgetSummary } from '@burrow/shared';
 import { alerts, devices, hostPackages, pushSubscriptions } from '../../src/db/schema.js';
-import { widgetCalls, widgetMessage } from '../../src/android/widget.js';
+import { liveBeat, widgetCalls, widgetMessage } from '../../src/android/widget.js';
 import { makeApp, setupAdmin } from '../helpers.js';
 
 // The Android app's widget (2.11.0): counts only; pushed to the devices that
@@ -137,6 +137,13 @@ describe("the widget's numbers", () => {
 
 
 describe('staying connected at home (3.1): the numbers and the sessions waiting as they change', () => {
+  it('says it is there as often as the app asks, within reason: each time wakes the phone', () => {
+    expect(liveBeat('200')).toBe(200);
+    // An app from before 3.3 does not ask; nor is nonsense followed.
+    for (const x of [undefined, '', 'often', '-5', '1e9', ['200'], '10']) expect(liveBeat(x)).toBe(45);
+    expect(liveBeat('9999')).toBe(600);
+  });
+
   /** The events of a stream, one at a time; done when it ended. */
   async function events(url: string, headers: Record<string, string>) {
     const res = await fetch(url, { headers });

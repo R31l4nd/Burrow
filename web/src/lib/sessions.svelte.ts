@@ -2,6 +2,7 @@ import type { SessionCallInfo, TerminalSessionInfo } from '@burrow/shared';
 import { ApiFailure, del, get, post, put } from './api.js';
 import { ask } from './confirm.svelte.js';
 import { t } from './i18n/index.svelte.js';
+import { closeAnswered } from './push.svelte.js';
 import { goFrom, here } from './router.svelte.js';
 import { onAccountChange } from './session.svelte.js';
 
@@ -24,8 +25,11 @@ export const calls = $state<{ list: SessionCallInfo[] }>({ list: [] });
 let callsAsked = 0;
 export async function loadCalls(): Promise<void> {
   const mine = ++callsAsked;
+  const asked = Date.now();
   const list = await get<SessionCallInfo[]>('/api/terminal/calls');
-  if (mine === callsAsked) calls.list = list;
+  if (mine !== callsAsked) return;
+  calls.list = list;
+  closeAnswered(list.map((c) => c.id), asked);
 }
 export const callOf = (id: string): SessionCallInfo | null => calls.list.find((c) => c.id === id) ?? null;
 /** Seen here: no longer waiting (the server forgets it too); a look already on its way does not bring it back. */

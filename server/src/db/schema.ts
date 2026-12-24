@@ -203,6 +203,8 @@ export const pushSubscriptions = sqliteTable('push_subscriptions', {
   lastOkAt: integer('last_ok_at'),
   /** The Android app's widget gets its data by push on this device. */
   widget: integer('widget', { mode: 'boolean' }).notNull().default(false),
+  /** It takes a notification away again when told to (3.3). */
+  closes: integer('closes', { mode: 'boolean' }).notNull().default(false),
 });
 
 export const appSettings = sqliteTable('app_settings', {

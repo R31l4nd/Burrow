@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -30,7 +31,9 @@ import java.util.concurrent.TimeUnit
  * connection with the direct route's key, held in the background by
  * [TunnelService] while one is open. The key needs a fingerprint for each
  * login, so a tunnel that dropped is not started again by itself: it stays
- * listed as dropped, and starting it again asks once more.
+ * listed as dropped, and starting it again asks once more. One nobody uses
+ * ends by itself after half an hour (3.3): it holds a connection, and away
+ * the app's WireGuard, on the battery.
  */
 object Tunnels {
     class Running(val id: Long, val name: String, val hostName: String, val localPort: Int, val https: Boolean) {
@@ -44,6 +47,19 @@ object Tunnels {
     private val running = ConcurrentHashMap<Long, Running>()
     val listeners = CopyOnWriteArrayList<() -> Unit>()
 
+    private const val IDLE_MS = 30 * 60_000L
+
+    /** How long without traffic before a tunnel ends by itself (tests shorten it). */
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    var idleMs = IDLE_MS
+
+    /** How long a tunnel last used at [last] still has; 0: its time is up. */
+    fun idleLeft(last: Long, now: Long, limit: Long): Long = (last + limit - now).coerceAtLeast(0)
+
+    /** One of [all] goes through the app's WireGuard: that stays up for it, also with the app out of sight. */
+    fun overWireGuard(all: List<Running> = open()): Boolean = all.any { it.viaWireGuard && it.state == "up" }
+
     fun json(): JSONArray = BridgeProtocol.array(
         running.values.sortedBy { it.name }.map {
             BridgeProtocol.obj("id" to it.id, "state" to it.state, "message" to it.message, "viaWireGuard" to it.viaWireGuard, "localPort" to it.localPort)
@@ -53,7 +69,8 @@ object Tunnels {
     /** Open ones (and ones still starting): what the notification counts. */
     fun open(): List<Running> = running.values.filter { it.state == "up" || it.state == "starting" }.sortedBy { it.name }
 
-    fun dropped(): List<Running> = running.values.filter { it.state == "failed" }.sortedBy { it.name }
+    /** Ones that ended without being stopped: dropped, or nobody used them. */
+    fun dropped(): List<Running> = running.values.filter { it.state == "failed" || it.state == "idle" }.sortedBy { it.name }
 
     fun get(id: Long): Running? = running[id]
 
@@ -109,7 +126,7 @@ object Tunnels {
         when (c) {
             is DirectSsh.Connected.Forwarding -> {
                 val f = c.forward
-                f.keepAlive(30)
+                f.keepAlive(DirectSsh.BEAT_SECONDS)
                 if (viaWg) wg.use(r.key)
                 r.forward = f
                 r.viaWireGuard = viaWg
@@ -122,6 +139,7 @@ object Tunnels {
                         changed(app)
                     }
                 }
+                watchIdle(app, r, f)
             }
             is DirectSsh.Connected.HostKey -> fail(r, app.getString(R.string.tunnel_host_key))
             is DirectSsh.Connected.Failed -> if (c.status == "cancelled") running.remove(id, r) else fail(r, portMessage(app, c.message, r.localPort))
@@ -129,6 +147,21 @@ object Tunnels {
         }
         changed(app)
         return r
+    }
+
+    /** Looks again when [r] could have been without traffic long enough, and ends it then, said in a notification. */
+    private fun watchIdle(app: BurrowApp, r: Running, f: Forward) {
+        val left = idleLeft(f.lastTraffic, SystemClock.elapsedRealtime(), idleMs)
+        if (left > 0) {
+            Handler(Looper.getMainLooper()).postDelayed({ if (running[r.id] === r && r.state == "up") watchIdle(app, r, f) }, left)
+            return
+        }
+        f.onEnd = null
+        r.state = "idle"
+        r.message = app.getString(R.string.tunnel_idle)
+        f.close()
+        app.wireguard.done(r.key)
+        changed(app)
     }
 
     private fun fail(r: Running, message: String) {

@@ -146,6 +146,10 @@ describe("Burrow's own push in the app", () => {
     expect(told).toMatchObject({ kind: 'unifiedpush', label: 'Burrow app | Android', endpoint: sub.url, p256dh: 'P', auth: 'A', lang: 'en' });
     expect(push.on).toBe(true);
     expect(app.store.get('burrow.pushDevice')).toBe('41');
+    expect(told).toMatchObject({ closes: false });
+    // An app that takes a notification away again when told to (3.3.0) says so.
+    await pushEndpoint({ ...sub, closes: true });
+    expect(asked.filter((a) => a.startsWith('POST /api/push/devices')).at(-1)).toContain('"closes":true');
     // The distributor took it back.
     await pushEndpoint(null);
     expect(push.on).toBe(false);

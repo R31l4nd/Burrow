@@ -110,6 +110,8 @@ export const pushDeviceInput = z.object({
   p256dh: z.string().regex(/^[\w-]{86,88}$/),
   auth: z.string().regex(/^[\w-]{21,24}$/),
   lang: z.enum(['en', 'nl']).default('en'),
+  /** It takes a notification away again when told to (the Android app from 3.3.0); one that does not would show an empty one. */
+  closes: z.boolean().default(false),
 });
 export type PushDeviceInput = z.infer<typeof pushDeviceInput>;
 export type ChannelInput = z.infer<typeof channelInput>;

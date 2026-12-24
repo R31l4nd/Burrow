@@ -133,7 +133,7 @@ object Widget {
         } finally {
             wg.done(TUNNEL_USER)
             // Up only for this: down again, unless the app or a session uses it meanwhile.
-            if (!was && !wg.inSight() && !KeepAlive.wanted() && !TransferService.busy()) wg.stopSoon()
+            if (!was && !wg.inSight() && !KeepAlive.wanted() && !TransferService.busy() && !Tunnels.overWireGuard()) wg.stopSoon()
         }
     }
 

@@ -59,6 +59,20 @@ Checked 2026-10-06.
     owner's phone through Burrow's own push (the app, a browser) with the
     screen off and the tab closed, and the session says "waiting for you" in
     its list and tab until someone looks or types. No hook to set up.
+  - Read before the bell (3.3): the terminals above look only at where the
+    focus is when the signal comes. Claude Code sends its own about 60
+    seconds after an answer when nothing was typed since, and about six
+    seconds after a permission prompt
+    ([docs](https://code.claude.com/docs/en/hooks)), so an answer read and
+    left within that minute still called. Burrow has the screen itself: it
+    keeps what was on it when the person left, and a bell on the same screen
+    is no call. Words a program sends are always passed on: they may be on
+    no screen.
+  - Taken away again once seen: Home Assistant's companion app clears a
+    notification by its tag with a message of its own (`clear_notification`,
+    [docs](https://companion.home-assistant.io/docs/notifications/notifications-basic/#clearing)).
+    Taken over for the Android app. A browser's push service wants each
+    message to show something, so there the open page closes them.
   - Without a push carrier on the phone: Home Assistant's companion app
     offers a "persistent connection" (a foreground service holding a
     WebSocket, with a lasting notification) for local push without Google.
@@ -916,6 +930,11 @@ Checked 2026-10-06.
     settings say in words what they come to. Not taken over: *always*
     (through the tunnel), and exact alarms (a special permission since
     Android 14, and about once in nine minutes while the phone sleeps).
+  - Its cost (3.3): **ntfy**'s server says it is there every 45 s, below
+    nginx's 60 s (`keepalive-interval`), about two thousand times a day,
+    each waking the phone. Burrow's app asks for once in 200 s and goes back
+    to 45 only where a proxy turns out to close the connection; and it no
+    longer asks by itself for what came over that connection already.
 
 - **Home Assistant**'s companion app has home screen widgets (an entity's
   state, refreshed by its own push and every 15 to 30 minutes); **Nextcloud**
@@ -945,7 +964,10 @@ Checked 2026-10-06.
     person (host, address and port it reaches, the phone's port), started
     from the host's page in the app or from the direct route, held in the
     background with a notification while it runs (at home directly, away
-    through the app's WireGuard), tried again a few times when it drops.
+    through the app's WireGuard). Dropped, it says so and is started again
+    by hand (the phone's key wants a fingerprint for each login). Unused for
+    half an hour it ends by itself (3.3): it holds a connection on the
+    battery, and what was left open was forgotten.
     Not on the server: Burrow runs behind a reverse proxy, a port there
     would be reachable by anyone on the LAN without signing in. No remote
     or dynamic forwards (nothing on the phone needs them).

@@ -1360,6 +1360,12 @@ class DeviceTest : WebTestBase() {
         assertNotNull("a public version for the lock screen", public)
         val onLock = "${public!!.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)} ${public.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)}"
         assertFalse("the lock screen's version names nothing: $onLock", onLock.contains("nas") || onLock.contains("95%") || onLock.contains("Disk"))
+        // A session that called, then looked at elsewhere: its notification goes, the alert stays (3.3.0).
+        Push.show(ctx, org.json.JSONObject(mapOf("title" to "nas: waiting for you", "body" to "The terminal rang its bell.", "page" to "/term/t1", "priority" to 4, "topic" to "sessions")))
+        waitUntil("the call posted", 10_000) { nm.activeNotifications.any { it.tag == Push.sessionTag("t1") } }
+        Push.close(ctx, Push.tag(org.json.JSONObject(mapOf("topic" to "sessions", "page" to "/term/t1"))))
+        waitUntil("the call taken away", 10_000) { nm.activeNotifications.none { it.tag == Push.sessionTag("t1") } }
+        assertTrue("the alert still there", nm.activeNotifications.any { it.tag == "alerts:/alerts" })
         device.openNotification()
         val n = device.wait(Until.findObject(By.text("Disk almost full")), 10_000)
         assertNotNull("the notification is shown", n)

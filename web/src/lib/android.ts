@@ -38,6 +38,14 @@ export interface AndroidInfo {
   widget?: boolean;
 }
 
+/** Where Burrow's push reaches this phone, and whether the app takes a notification away again when told to (3.3.0). */
+export interface PushAddress {
+  url: string;
+  p256dh: string;
+  auth: string;
+  closes?: boolean;
+}
+
 /** How the widget gets its numbers away from home: the tunnel up for a moment, the last ones, or by push. */
 export type WidgetAway = 'tunnel' | 'last' | 'push';
 /**
@@ -192,7 +200,9 @@ class Bridge extends PortBridge {
   /** A shake reports a problem: on or off on this phone; the app sends "shake". */
   setShake = (on: boolean) => this.call('setShake', { on });
   /** Burrow's own push: where it reaches this phone (UnifiedPush), or null when off. */
-  pushState = () => this.call<{ url: string; p256dh: string; auth: string } | null>('pushState');
+  pushState = () => this.call<PushAddress | null>('pushState');
+  /** A session is looked at here: its notification goes from the phone (apps from 3.3.0). */
+  sessionSeen = (id: string) => this.call('sessionSeen', { id });
   /** On, through the phone's UnifiedPush distributor; the address follows as "pushEndpoint". */
   pushRegister = (vapid: string) => this.call('pushRegister', { vapid });
   pushUnregister = () => this.call('pushUnregister');
@@ -268,7 +278,8 @@ class Bridge extends PortBridge {
 /** A saved tunnel as it runs on this phone (shared/src/tunnels.ts has the saved part). */
 export interface TunnelState {
   id: number;
-  state: 'starting' | 'up' | 'failed';
+  /** idle: ended by itself, nobody used it (apps from 3.3.0). */
+  state: 'starting' | 'up' | 'failed' | 'idle';
   message: string | null;
   viaWireGuard: boolean;
   localPort: number;

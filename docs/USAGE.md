@@ -99,13 +99,20 @@ another time there (*Keep recordings for*). A recording holds what
   Terminal menu item counts the sessions waiting. Your phone (the app, with
   Burrow's push on) and browsers with notifications on are told too, at
   most once a minute per session; a tap opens that session. Looking at the
-  session or typing in it answers the call. Sessions in Burrow's tmux keep
+  session or typing in it answers the call, on every device: the
+  notification goes from your phone (the app from 3.3.0) and from a browser
+  that has Burrow open. A bell about what you already read is no call:
+  leave a session and Burrow remembers its screen, and a bell while it still
+  shows the same (a clock or a time taken aside) is left out. Claude Code
+  rings about a minute after its answer. Left alone for three minutes, a
+  computer's screen does not count as read. Sessions in Burrow's tmux keep
   calling after a restart of Burrow: they are attached again within a
   minute. *Tell me when it calls* in the session's menu turns the
   notifications off for that session only; the dot stays. Nothing is guessed from a quiet screen: only what the program
   sends counts. Claude Code sends nothing by default in a terminal it does
-  not know; `claude config set --global preferredNotifChannel terminal_bell`
-  makes it ring the bell when it waits for you. In Burrow's own tmux the bell
+  not know; `"preferredNotifChannel": "terminal_bell"` in
+  `~/.claude/settings.json` on the host makes it ring the bell when it waits
+  for you. In Burrow's own tmux the bell
   always comes through; a notification with words only when the program
   wraps it for tmux (its passthrough), as tmux keeps a bare one to itself.
 - *Search in the output* (Ctrl+Shift+F on a computer) searches what the
@@ -878,7 +885,11 @@ Install it from *Settings -> Android app*. The app:
     Burrow answers the phone directly, the app holds one connection to it
     open and hears of a change within seconds. A quiet notification
     ("Burrow: keeping up") stays while it runs and says whether it is
-    connected at home or what happens away;
+    connected at home or what happens away. It takes some battery, at night
+    too: Burrow says every 200 seconds that it is still there, or every 45
+    where a reverse proxy closes a connection quiet for longer (the app
+    finds out by itself; for nginx, a `proxy_read_timeout` above 200 s
+    helps);
   - *Away from home*: ask through the app's own WireGuard tunnel for a few
     seconds at that interval, not ask at all (the widget keeps its last
     numbers with their time), or let Burrow push the widget's numbers when
@@ -969,14 +980,22 @@ reaches, on the phone at 127.0.0.1. Make one from the host's menu,
 *Tunnels* -> *New tunnel*: a name, the address and port as the host sees
 them (127.0.0.1 is the host itself; `192.168.1.1` the router behind it),
 the port on the phone (the target's own when it is free and not below
-1024) and whether it opens with https. Tunnels are yours: other users do
-not see them.
+1024) and whether it opens with https (ticked by itself for port 443 and
+other usual https ports). Tunnels are yours: other users do not see them.
+
+A page that jumps to `https://127.0.0.1` without the phone's port, and
+then does not load: the device sends you on to its own https port, which
+the phone does not have (many routers do so on port 80). Point the tunnel
+at that https port, usually 443, with *Open with https* ticked. The
+browser warns about the certificate once: it is not made for 127.0.0.1.
 
 In the app, *Start* asks for your fingerprint (the phone's key needs it
 for each login), opens the tunnel and the page in the phone's browser. It
 goes straight to the host at home and through the app's WireGuard away,
 and stays open in the background: a notification *Burrow: N tunnels open*
-lists them and stops them all. A tunnel that drops (the host restarted,
+lists them and stops them all. One that nothing used for half an hour
+ends by itself (from 3.3.0), said in a notification: held open it takes
+battery. A tunnel that drops (the host restarted,
 the network went) is said in a notification and on the page; *Start*
 again. Tunnels only start for hosts in the phone's direct route; the page
 says where to add one that is not. They start from the direct route's

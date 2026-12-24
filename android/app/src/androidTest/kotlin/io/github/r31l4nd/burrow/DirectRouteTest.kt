@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
  *   d1: Burrow is up, the host was given the phone's key; the app fetches its cache.
  *   d2: Burrow is down; the app still opens a terminal on the host by itself.
  *   d3: a port of the host, forwarded to the phone.
+ *   d5: a saved tunnel nobody uses ends by itself (3.3);
  *   d4: a saved tunnel (3.2), from the cache: on its own port, held by the app after the screen closes.
  */
 @RunWith(AndroidJUnit4::class)
@@ -206,11 +207,48 @@ class DirectRouteTest : WebTestBase() {
             val banner = java.net.Socket("127.0.0.1", 8022).use { it.getInputStream().bufferedReader().readLine() }
             assertEquals(true, banner.startsWith("SSH-2.0"))
             assertEquals(1, Tunnels.open().size)
+            // Stopped where the notification's and the page's Stop are handled, the main thread: the
+            // SSH connection goes too (it stayed, the app saying "closed"; 2026-12-24).
+            val f = Tunnels.open().single().forward!!
+            assertEquals(true, f.connected)
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync { Tunnels.stopAll(app) }
+            for (i in 1..50) if (f.connected) Thread.sleep(200)
+            assertEquals(false, f.connected)
         } finally {
             Tunnels.stopAll(app)
             androidx.test.espresso.intent.Intents.release()
         }
         assertEquals(0, Tunnels.open().size)
         assertEquals(false, runCatching { java.net.Socket("127.0.0.1", 8022).close() }.isSuccess)
+    }
+
+    /** One nobody uses ends by itself, and says why: it held a connection on the battery (2026-12-24). */
+    @Test
+    fun d5_savedTunnelEndsUnused() {
+        app.unlocked = true
+        Tunnels.idleMs = 8_000
+        androidx.test.espresso.intent.Intents.init()
+        try {
+            androidx.test.espresso.intent.Intents.intending(androidx.test.espresso.intent.matcher.IntentMatchers.hasAction(android.content.Intent.ACTION_VIEW))
+                .respondWith(android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK, null))
+            ActivityScenario.launch(DirectActivity::class.java).use { scenario ->
+                val web = direct(scenario)
+                waitJs(web, "document.querySelector('[data-testid=direct-tunnel-start]')")
+                js(web, "document.querySelector('[data-testid=direct-tunnel-start]').click()")
+                Thread.sleep(2500)
+                enterPin()
+                waitJs(web, "document.querySelector('[data-testid=direct-tunnel] .badge.ok')", 45_000) { enterPin() }
+                val f = Tunnels.open().single().forward!!
+                for (i in 1..100) if (Tunnels.open().isNotEmpty() || f.connected) Thread.sleep(200)
+                assertEquals(0, Tunnels.open().size)
+                assertEquals(false, f.connected)
+                assertEquals(listOf("idle" to app.getString(R.string.tunnel_idle)), Tunnels.dropped().map { it.state to it.message })
+                waitJs(web, "document.querySelector('[data-testid=direct-tunnel-start]')")
+            }
+        } finally {
+            Tunnels.idleMs = 30 * 60_000L
+            Tunnels.stopAll(app)
+            androidx.test.espresso.intent.Intents.release()
+        }
     }
 }

@@ -73,20 +73,23 @@ describe('what a call tells and keeps (audit 2026-12-15 A2, A3)', () => {
 
   it('a lost connection keeps what waits and when it was told; attached again it carries over, a newer call kept', () => {
     const kept = new KeptCalls();
-    kept.keep('a', { attention: { at: 5, text: 'x' }, toldAt: 5 });
-    kept.keep('quiet', { attention: null, toldAt: 0 });
+    const looked = { text: 'read', cols: 80, rows: 24 };
+    kept.keep('a', { attention: { at: 5, text: 'x' }, toldAt: 5, told: true, looked });
+    kept.keep('quiet', { attention: null, toldAt: 0, told: false, looked: null });
     expect([...kept.waiting()]).toEqual([['a', { at: 5, text: 'x' }]]);
     expect(kept.attention('quiet')).toBeNull();
-    const fresh: CallState = { attention: null, toldAt: 0 };
+    const fresh: CallState = { attention: null, toldAt: 0, told: false, looked: null };
     kept.carry('a', fresh);
-    expect(fresh).toEqual({ attention: { at: 5, text: 'x' }, toldAt: 5 });
+    expect(fresh).toEqual({ attention: { at: 5, text: 'x' }, toldAt: 5, told: true, looked });
     expect(kept.attention('a')).toBeNull();
-    kept.keep('b', { attention: { at: 1, text: null }, toldAt: 1 });
-    const newer: CallState = { attention: { at: 9, text: 'y' }, toldAt: 0 };
+    kept.keep('b', { attention: { at: 1, text: null }, toldAt: 1, told: false, looked: null });
+    const newer: CallState = { attention: { at: 9, text: 'y' }, toldAt: 0, told: false, looked: null };
     kept.carry('b', newer);
-    expect(newer).toEqual({ attention: { at: 9, text: 'y' }, toldAt: 1 });
-    kept.keep('c', { attention: { at: 2, text: null }, toldAt: 2 });
-    kept.drop('c');
+    expect(newer).toEqual({ attention: { at: 9, text: 'y' }, toldAt: 1, told: false, looked: null });
+    kept.keep('c', { attention: { at: 2, text: null }, toldAt: 2, told: true, looked: null });
+    // Ended with its notification still on the phone: said, so it is taken away.
+    expect(kept.drop('c')).toBe(true);
+    expect(kept.drop('c')).toBe(false);
     expect(kept.attention('c')).toBeNull();
   });
 });

@@ -60,9 +60,17 @@ test('tunnels on a computer: saved, a phone port taken said by name, changed, th
   await page.getByTestId('tunnel-add').click();
   await dlg.getByTestId('tunnel-name').fill('e2e Router');
   await dlg.getByTestId('tunnel-target-host').fill('192.168.1.1');
+  // On 443 it opens with https, unless changed by hand (2026-12-24: a router's page on port 80 jumped to https without the phone's port).
+  await expect(dlg.getByTestId('tunnel-https')).not.toBeChecked();
+  await dlg.getByTestId('tunnel-target-port').fill('443');
+  await expect(dlg.getByTestId('tunnel-https')).toBeChecked();
+  await dlg.getByTestId('tunnel-target-port').fill('80');
+  await expect(dlg.getByTestId('tunnel-https')).not.toBeChecked();
+  await dlg.getByTestId('tunnel-https').check();
+  await dlg.getByTestId('tunnel-target-port').fill('8080');
+  await expect(dlg.getByTestId('tunnel-https')).toBeChecked();
   await dlg.getByTestId('tunnel-target-port').fill('443');
   await dlg.getByTestId('tunnel-local-port').fill('3000');
-  await dlg.getByTestId('tunnel-https').check();
   await dlg.getByTestId('tunnel-save').click();
   await expect(page.getByTestId('toasts')).toContainText('Port 3000 on the phone is taken by e2e Grafana.');
   await dlg.getByTestId('tunnel-local-port').fill('8443');
@@ -123,6 +131,9 @@ test('tunnels in the app: started after the fingerprint and opened, stopped; a h
           } else if (method === 'tunnelStop') {
             states = [];
             push();
+          } else if (method === 'tunnelTestIdle') {
+            states = [{ id: params.id!, state: 'idle', message: 'Nothing used it for half an hour. Start it again when you need it.', viaWireGuard: false, localPort: 8080 }];
+            push();
           }
           dispatchEvent(new Event('burrow-test-effect'));
         }
@@ -155,6 +166,15 @@ test('tunnels in the app: started after the fingerprint and opened, stopped; a h
   await row.getByTestId('tunnel-stop').click();
   await expect(row.getByTestId('tunnel-start')).toBeVisible();
   expect(await calls()).toContain(`tunnelStop ${saved.id}`);
+  // Nobody used it: ended by the app itself, said why (2026-12-24, the battery), not as a failure.
+  await row.getByTestId('tunnel-start').click();
+  await expect(row.getByTestId('tunnel-up')).toBeVisible();
+  await page.evaluate((id) => (window as unknown as { BurrowAndroid: { postMessage: (s: string) => void } }).BurrowAndroid.postMessage(JSON.stringify({ id: 9999, method: 'tunnelTestIdle', params: { id } })), saved.id);
+  await expect(row.getByTestId('tunnel-idle')).toContainText('Nothing used it for half an hour.');
+  await expect(row.getByTestId('tunnel-start')).toBeVisible();
+  // Whole, not cut at two lines beside the buttons.
+  expect(await row.locator('.sub').evaluateAll((all) => all.every((x) => x.scrollHeight <= x.clientHeight + 1 && getComputedStyle(x).display === 'block'))).toBe(true);
+  await lookAt(page, 'phone-tunnels-idle');
 
   // No direct route to this host on this phone: no Start, but where to give it.
   direct = [];

@@ -366,8 +366,25 @@ test('a session out of sight that calls: waiting for you on its tab, in the list
   await expect(page.getByTestId('calls-badge')).toHaveCount(0);
   await page.waitForTimeout(6000);
   await expect(page.getByTestId('calls-badge')).toHaveCount(0);
+  // A bell about what was on the screen when it was left is no call (Claude Code rings a minute after
+  // its answer, 2026-12-24); with something new under it, it is.
+  const leave = () => page.evaluate((to) => (location.hash = `#/term/${to}`), second);
+  await type(page, "echo read-$((6*7)); sleep 3; printf '\\a'; sleep 9; printf '\\a'; echo new-$((6*7)); sleep 60");
+  await expect(screen(page)).toContainText('read-42');
+  await leave();
+  await expect(page).toHaveURL(new RegExp(`/term/${second}$`));
+  const waits = () => page.evaluate(async (id) => ((await (await fetch('/api/terminal/calls')).json()) as { id: string }[]).filter((c) => c.id === id).length, first);
+  // Past the first bell and the second look a moment after it, before the second bell.
+  await page.waitForTimeout(5500);
+  expect(await waits()).toBe(0);
+  await expect.poll(waits, { timeout: 20_000 }).toBe(1);
+  await page.evaluate((to) => (location.hash = `#/term/${to}`), first);
+  await expect(screen(page)).toContainText('new-42');
+  await expect.poll(waits).toBe(0);
+  await page.getByTestId('terminal').click();
+  await page.keyboard.press('Control+C');
   // Done: the second one closed again (other tests count the tabs).
-  await page.evaluate((to) => (location.hash = `#/term/${to}`), second);
+  await leave();
   const tabs = await page.getByTestId('term-tab').count();
   await page.getByTestId('term-tab-close').click();
   await page.getByTestId('confirm-ok').click();

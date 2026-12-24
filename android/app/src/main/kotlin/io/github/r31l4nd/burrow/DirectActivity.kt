@@ -487,7 +487,7 @@ class DirectActivity : AppCompatActivity() {
                 val id = p.getString("sessionId")
                 val (ssh) = session(p)
                 val on = p.getBoolean("on")
-                ssh.keepAlive(if (on) 30 else 0)
+                ssh.keepAlive(if (on) DirectSsh.BEAT_SECONDS else 0)
                 KeepAlive.set(this, id, on)
                 answer(Result.success(null))
             }

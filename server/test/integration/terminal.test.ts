@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ConnectResult, Host, RunResult, ServerMessage, TerminalSessionInfo } from '@burrow/shared';
+import { TMUX, tmuxEndScript } from '../../src/terminal/tmux.js';
 import { makeApp, openTerminal, setupAdmin, totpNow, waitForText, type TestApp } from '../helpers.js';
 
 // Against the throwaway sshd from test/sshd, which has tmux.
@@ -270,6 +271,23 @@ describe('tmux mode', () => {
       hostIds: [tmuxHost.id],
     });
     expect(check[0]?.stdout).not.toContain(s.id.replace(/[^A-Za-z0-9]/g, 'x'));
+  });
+
+  it('closed while its tmux still starts: ended on the host all the same, neither "did not end" nor left running there (gate 2026-12-23)', async () => {
+    // A create on its way, slowly: its throwaway session is there, its real one half a second later.
+    const command = [
+      `${TMUX} new-session -d -s burrow-init-late 'sleep 60'`,
+      `(sleep 0.5; ${TMUX} new-session -d -s burrow-late 'sleep 60'; ${TMUX} kill-session -t burrow-init-late) >/dev/null 2>&1 &`,
+      tmuxEndScript('burrow-late'),
+      'sleep 1',
+      `${TMUX} has-session -t burrow-late 2>/dev/null && echo left-running; ${TMUX} kill-session -t burrow-late 2>/dev/null; echo done`,
+    ].join('\n');
+    const [r] = await t.json<RunResult[]>('POST', '/api/snippets/run', { command, hostIds: [host.id] });
+    expect(r?.stdout.trim()).toBe('done');
+    // And for real, closed at once.
+    const made = await Promise.all([1, 2, 3].map(() => t.json<TerminalSessionInfo>('POST', '/api/terminal/sessions', { hostId: host.id, tmux: 'always' })));
+    const closed = await Promise.all(made.map((s) => t.request('DELETE', `/api/terminal/sessions/${s.id}`)));
+    expect(closed.map((c) => c.statusCode)).toEqual([204, 204, 204]);
   });
 });
 

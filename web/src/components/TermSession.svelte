@@ -14,7 +14,8 @@
   import { answered, loadSessions, prefs, terms } from '../lib/sessions.svelte.js';
   import type { TerminalConnection, ConnState } from '../lib/terminal.js';
   import { attach, detach } from '../lib/termpool.js';
-  import { seenNow } from '../lib/presence.js';
+  import { hereLately, hereNow, seenNow } from '../lib/presence.js';
+  import { closeCallNotice } from '../lib/push.svelte.js';
   import { toast, inBackground } from '../lib/ui.svelte.js';
 
   // One terminal session on screen: its connection (kept when it goes,
@@ -159,7 +160,10 @@
       const on = seenNow(paused);
       if (on === told) return;
       told = on;
-      c.send({ t: 'seen', on });
+      // Left by someone who was at it: what the screen shows they have read, and a bell about it later
+      // (Claude Code's comes a minute after its answer) is no call.
+      c.send(on ? { t: 'seen', on } : { t: 'seen', on, read: hereLately() });
+      if (on) closeCallNotice(id);
       // Not tracked: the calls change with every look, and this effect is the connection itself (it
       // was made anew each time, the 3.0 gate: a session that could not open tried again and again).
       if (on) untrack(() => answered(id));
@@ -178,7 +182,7 @@
     const nudge = () => c.nudge();
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', nudge);
-    const offResumed = android?.on('resumed', () => ((paused = false), tellSeen(), nudge()));
+    const offResumed = android?.on('resumed', () => ((paused = false), hereNow(), tellSeen(), nudge()));
     const offPaused = android?.on('paused', () => ((paused = true), tellSeen()));
     return () => {
       clearInterval(recheck);
@@ -189,7 +193,7 @@
       offResumed?.();
       offPaused?.();
       // Out of sight (kept connected for a while): no longer seen here.
-      c.send({ t: 'seen', on: false });
+      if (told) c.send({ t: 'seen', on: false, read: hereLately() });
       detach(id);
       conn = null;
     };

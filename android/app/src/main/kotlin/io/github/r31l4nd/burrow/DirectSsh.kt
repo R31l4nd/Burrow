@@ -41,9 +41,7 @@ class DirectSsh private constructor(
     }
 
     /** SSH keepalives every [seconds] (0: none), for a session kept open in the background. */
-    fun keepAlive(seconds: Int) {
-        client.connection.keepAlive.keepAliveInterval = seconds
-    }
+    fun keepAlive(seconds: Int) = beat(client, seconds)
 
     fun input(data: String, charset: Charset) {
         shell.outputStream.write(data.toByteArray(charset))
@@ -87,15 +85,47 @@ class DirectSsh private constructor(
         close()
     }
 
-    fun close() {
+    fun close() = hangUp(client) {
         runCatching { sftp?.close() }
         runCatching { shell.close() }
         runCatching { session.close() }
-        runCatching { client.disconnect() }
     }
 
     companion object {
         internal const val MAX_EXEC = 512 * 1024
+
+        /**
+         * How often a connection held in the background says it is there. Each one wakes the phone's
+         * radio, so seldom: what is on the way (a home router, the app's WireGuard) forgets a quiet
+         * connection only after far longer.
+         */
+        const val BEAT_SECONDS = 300
+
+        /**
+         * Keepalives every [seconds] from now on (0: none). sshj starts the thread that sends them only
+         * when the interval was set before connecting: set later, none was ever sent (2026-12-24).
+         */
+        internal fun beat(client: SSHClient, seconds: Int) {
+            val k = client.connection.keepAlive
+            k.keepAliveInterval = seconds
+            if (seconds > 0 && k.state == Thread.State.NEW) runCatching {
+                k.isDaemon = true
+                k.start()
+            }
+        }
+
+        /**
+         * Ends a connection, after [first], on a thread of its own: Android refuses the network on the
+         * main one, where Stop is handled. sshj says goodbye first and then never came to closing the
+         * socket: the connection stayed, with the app saying it was closed (2026-12-24).
+         */
+        internal fun hangUp(client: SSHClient, first: () -> Unit = {}) {
+            thread(name = "ssh-close", isDaemon = true) {
+                first()
+                runCatching { client.disconnect() }
+                runCatching { client.socket?.close() }
+            }
+        }
 
         init {
             // sshj would register its own BouncyCastle provider; Android's JCA
@@ -261,17 +291,22 @@ class DirectSsh private constructor(
 class Forward(val id: String, private val client: SSHClient, private val server: java.net.ServerSocket, val target: Pair<String, Int>) {
     val localPort: Int get() = server.localPort
 
+    /** When something last went through it, or it opened (SystemClock.elapsedRealtime). */
+    val lastTraffic: Long get() = (server as? CountedServer)?.last ?: 0L
+
+    /** Its SSH connection is there (tests). */
+    @get:androidx.annotation.VisibleForTesting
+    val connected: Boolean get() = client.isConnected
+
     /** Keepalives on its connection: a tunnel held in the background is not dropped by a router on the way for being quiet. */
-    fun keepAlive(seconds: Int) {
-        client.connection.keepAlive.keepAliveInterval = seconds
-    }
+    fun keepAlive(seconds: Int) = DirectSsh.beat(client, seconds)
 
     /** Told once when it ends, closed here or dropped on the way (a saved tunnel says so). */
     @Volatile var onEnd: (() -> Unit)? = null
 
     fun close() {
         runCatching { server.close() }
-        runCatching { client.disconnect() }
+        DirectSsh.hangUp(client)
     }
 
     internal fun ended() {
@@ -280,8 +315,36 @@ class Forward(val id: String, private val client: SSHClient, private val server:
     }
 }
 
+/** The forward's port, noting when something last went through: a tunnel nobody uses ends by itself (Tunnels.kt). */
+internal class CountedServer(private val now: () -> Long) : java.net.ServerSocket() {
+    @Volatile var last = now()
+        private set
+
+    override fun accept(): java.net.Socket {
+        val s = Counted()
+        implAccept(s)
+        last = now()
+        return s
+    }
+
+    private inner class Counted : java.net.Socket() {
+        override fun getInputStream(): java.io.InputStream = object : java.io.FilterInputStream(super.getInputStream()) {
+            override fun read(): Int = super.read().also { if (it >= 0) last = now() }
+            override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) last = now() }
+        }
+
+        override fun getOutputStream(): java.io.OutputStream = object : java.io.FilterOutputStream(super.getOutputStream()) {
+            // Not FilterOutputStream's own, which writes byte by byte.
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                out.write(b, off, len)
+                last = now()
+            }
+        }
+    }
+}
+
 private fun forwardOver(client: SSHClient, id: String, target: Pair<String, Int>, port: Int = 0): DirectSsh.Connected = try {
-    val server = java.net.ServerSocket()
+    val server = CountedServer { android.os.SystemClock.elapsedRealtime() }
     server.reuseAddress = true
     server.bind(java.net.InetSocketAddress("127.0.0.1", port))
     val params = net.schmizz.sshj.connection.channel.direct.Parameters("127.0.0.1", server.localPort, target.first, target.second)

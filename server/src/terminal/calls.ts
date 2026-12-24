@@ -99,9 +99,51 @@ export function callNotice(name: string, sessionId: string, text: string | null)
   };
 }
 
+/** What a session's screen says, and at what size. */
+export interface Look {
+  text: string;
+  cols: number;
+  rows: number;
+}
+
+/**
+ * The screen as someone read it: its words without spaces and lines drawn (a program redraws those for
+ * another size), and without what moves by itself, a clock's time and "2m 5s".
+ */
+export function lookOf(term: Term): Look {
+  const buf = term.buffer.active;
+  const lines: string[] = [];
+  for (let y = 0; y < term.rows; y++) lines.push(buf.getLine(buf.baseY + y)?.translateToString(true) ?? '');
+  const text = lines
+    .join('\n')
+    .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, '#')
+    .replace(/\b\d+(\.\d+)? ?(ms|min|sec|h|m|s)\b/g, '#')
+    .replace(/[\s\u2500-\u259f]+/g, '');
+  return { text, cols: term.cols, rows: term.rows };
+}
+
+// At another size less of the same screen fits: its end then says it, when that is more than a prompt.
+const MIN_END = 20;
+
+/** Nothing new on the screen since it was read. An empty one says nothing, so nothing was read. */
+export function sameLook(read: Look | null, now: Look): boolean {
+  if (!read?.text || !now.text) return false;
+  if (read.text === now.text) return true;
+  if (read.cols === now.cols && read.rows === now.rows) return false;
+  const [short, long] = read.text.length < now.text.length ? [read.text, now.text] : [now.text, read.text];
+  return short.length >= MIN_END && long.endsWith(short);
+}
+
+/** A bell on a screen already read is looked at again after this: what it is about can be drawn after it. */
+export const BELL_SETTLE_MS = 1500;
+
 export interface CallState {
   attention: { at: number; text: string | null } | null;
   toldAt: number;
+  /** Its owner's devices show a notification of a call: taken away once it is answered. */
+  told: boolean;
+  /** The screen as someone read it before they left (3.3): a bell on the same one is about what they saw. */
+  looked: Look | null;
 }
 
 /**
@@ -113,7 +155,7 @@ export class KeptCalls {
 
   /** A session's connection lost: what it had, kept. */
   keep(id: string, s: CallState): void {
-    if (s.attention || s.toldAt) this.#kept.set(id, { attention: s.attention, toldAt: s.toldAt });
+    if (s.attention || s.toldAt || s.looked) this.#kept.set(id, { attention: s.attention, toldAt: s.toldAt, told: s.told, looked: s.looked });
   }
 
   /** Attached again: what was kept goes back into it (a newer call it already has stays). */
@@ -123,10 +165,15 @@ export class KeptCalls {
     this.#kept.delete(id);
     s.attention ??= k.attention;
     s.toldAt = Math.max(s.toldAt, k.toldAt);
+    s.told ||= k.told;
+    s.looked ??= k.looked;
   }
 
-  drop(id: string): void {
+  /** The session ended: whether its owner's devices still show a call of it. */
+  drop(id: string): boolean {
+    const told = this.#kept.get(id)?.told ?? false;
     this.#kept.delete(id);
+    return told;
   }
 
   attention(id: string): CallState['attention'] {

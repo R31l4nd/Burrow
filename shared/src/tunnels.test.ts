@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { suggestLocalPort, tunnelInput } from './tunnels.js';
+import { opensWithHttps, suggestLocalPort, tunnelInput } from './tunnels.js';
 
 describe('saved tunnels (3.2)', () => {
   it("a new tunnel's phone port: the target's own when free and allowed, else the next free one from 8000", () => {
@@ -13,6 +13,11 @@ describe('saved tunnels (3.2)', () => {
   it('every phone port taken from 8000 up: the lowest allowed one, refused when saved', () => {
     const all = Array.from({ length: 65535 - 8000 + 1 }, (_, i) => 8000 + i);
     expect(suggestLocalPort(80, all)).toBe(1024);
+  });
+
+  it('knows the ports that open with https', () => {
+    expect([443, 8443, 8006].map(opensWithHttps)).toEqual([true, true, true]);
+    expect([80, 3000, 8080, 44].map(opensWithHttps)).toEqual([false, false, false, false]);
   });
 
   it('takes a host name or address as the host sees it, not a command; 127.0.0.1 when none is given', () => {

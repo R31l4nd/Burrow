@@ -32,4 +32,24 @@ class LiveTest {
     fun waitsLongerAfterEachFailureUpToAMinute() {
         assertEquals(listOf(2, 5, 15, 30, 60, 60, 60), (0..6).map(Live::backoff))
     }
+
+    /** Each sign of life wakes the phone: seldom, unless a proxy closes a connection quiet that long. */
+    @Test
+    fun aProxyThatClosesAQuietConnectionIsToldApart() {
+        // nginx as it comes: a minute; another at 100 s.
+        assertTrue(Live.cutWhileQuiet(60_300, Live.SELDOM))
+        assertTrue(Live.cutWhileQuiet(100_000, Live.SELDOM))
+        // Burrow restarted, or the Wi-Fi went, soon after something came.
+        assertFalse(Live.cutWhileQuiet(3_000, Live.SELDOM))
+        // Often already: nothing more to learn.
+        assertFalse(Live.cutWhileQuiet(60_300, Live.OFTEN))
+    }
+
+    @Test
+    fun aCheckIsNeedlessOnlyWhileConnectedAndHeardOf() {
+        assertFalse(Live.holds(heard = 0, now = 5_000_000))
+        assertTrue(Live.holds(heard = 5_000_000, now = 5_000_000 + 200_000))
+        // Nothing for longer than a sign of life: perhaps gone, so asked.
+        assertFalse(Live.holds(heard = 5_000_000, now = 5_000_000 + 270_000))
+    }
 }

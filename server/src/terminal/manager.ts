@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import type { Client, ClientChannel, SFTPWrapper } from 'ssh2';
-import { AI_TURNS_KEPT, AltScreenFilter, effectiveConnection, isTermReply, type AiTurn, type PathEntry, type ServerMessage, type SessionCallInfo, type SharedSession, type TerminalMode, type TerminalSessionInfo } from '@burrow/shared';
+import type { Client, ClientChannel } from 'ssh2';
+import { AI_TURNS_KEPT, effectiveConnection, isTermReply, type AiTurn, type PathEntry, type SessionCallInfo, type SharedSession, type TerminalMode, type TerminalSessionInfo } from '@burrow/shared';
 import { recordCommand } from '../history/service.js';
 import { audit, type Actor } from '../audit.js';
 import { hostDefaults } from '../hosts/defaults.js';
@@ -12,13 +12,16 @@ import { getHost, groupMap, hostPassword, resolveTarget, touchHost } from '../ho
 import { HttpError } from '../http.js';
 import { exec, openSsh } from '../ssh/connect.js';
 import { shellQuote } from '../ssh/quote.js';
-import { deviceLabel, LiveSession, mouseEncoding, screenModes, type Row, type Viewer, type ViewerSocket } from './live.js';
-import { Recorder } from './recorder.js';
+import { deviceLabel, LiveSession, type Row, type Viewer, type ViewerSocket } from './live.js';
+import { pumpOutput, startRecording } from './output.js';
+import type { Recorder } from './recorder.js';
 import { closeOrphanRecordings } from './recordings.js';
-import { DETACHED, GONE, TMUX, tmuxAttachScript, tmuxCreateScript } from './tmux.js';
-import { CALL_TOLD_MS, callNotice, KeptCalls } from './calls.js';
+import { DETACHED, GONE, TMUX, tmuxAttachScript, tmuxCreateScript, tmuxEndScript } from './tmux.js';
+import { BELL_SETTLE_MS, CALL_TOLD_MS, callNotice, KeptCalls, lookOf, sameLook } from './calls.js';
 import { typeWhenReady } from './ready.js';
-import { HISTORY_ALT, HISTORY_BYTES, HISTORY_LINES, historyCommand, OWN_NONE, ownTmuxHistoryCommand } from './history.js';
+import { listIn, runIn } from './complete.js';
+import { HostRetry } from './retry.js';
+import { redrawScreen, scrollHistory, sendHistory, snapshotOf, writeToShell } from './screen.js';
 
 // The server owns every terminal: the SSH connection, the PTY and a headless
 // xterm that mirrors the screen. Browser tabs are viewers that attach and
@@ -30,28 +33,6 @@ import { HISTORY_ALT, HISTORY_BYTES, HISTORY_LINES, historyCommand, OWN_NONE, ow
 // never touches the user's own tmux sessions or ~/.tmux.conf. Memory mode is
 // the fallback without tmux: the shell lives only as long as this process.
 
-// Lines of scrollback sent to a viewer that attaches.
-const SNAPSHOT_SCROLLBACK = 2000;
-/** The screen as the server's copy has it, with its scrollback: what a viewer starts from (attach, redraw). */
-function snapshotOf(live: LiveSession): Extract<ServerMessage, { t: 'snapshot' }> {
-  return {
-    t: 'snapshot',
-    data: live.serializer.serialize({ scrollback: SNAPSHOT_SCROLLBACK }) + screenModes(live.term) + mouseEncoding(live.term),
-    cols: live.cols,
-    rows: live.rows,
-    mode: live.row.mode,
-    shell: live.shell,
-    ...(live.alt?.on ? { alt: true } : {}),
-  };
-}
-
-// Output not yet parsed by the server's copy of the screen at which the channel pauses, and resumes.
-const PENDING_HIGH = 4 << 20;
-const PENDING_LOW = 1 << 20;
-
-const IDLE_RETRY_MS = 5 * 60_000;
-const IDLE_RETRY_MAX_MS = 6 * 60 * 60_000;
-
 export interface ManagerOptions {
   maxSessions: number;
   idleMinutes: number;
@@ -62,7 +43,9 @@ export class TerminalManager {
   /** Calls of tmux sessions whose connection was lost, until they are attached again or end (A3). */
   readonly #leftCalls = new KeptCalls();
   /** Tells a session's owner of its calls (set once the notifier is made, app.ts). */
-  notifier: Pick<Notifier, 'pushTo'> | null = null;
+  notifier: Pick<Notifier, 'pushTo' | 'closeOn'> | null = null;
+  /** The last word sent to a session's owner's devices: the next waits for it, or a notification taken away came back. */
+  readonly #telling = new Map<string, Promise<void>>();
   // Attach in progress per session, so two viewers never reconnect twice.
   readonly #connecting = new Map<string, Promise<LiveSession>>();
   // The AI dialog's questions and suggestions per session (report 411dbe): in memory only,
@@ -70,11 +53,11 @@ export class TerminalManager {
   readonly #ai = new Map<string, AiTurn[]>();
   #idleTimer: NodeJS.Timeout | null = null;
   #sweeping = false;
-  /** Per host: when its sessions that call are tried again (keepCalling), and the wait before that. */
-  readonly #callRetry = new Map<number, { at: number; wait: number }>();
+  /** Per host: when its sessions that call are tried again (keepCalling). */
+  readonly #callRetry = new HostRetry();
   #keeping = false;
-  /** Per host: when its idle sessions are tried again, and the wait before that. */
-  readonly #idleRetry = new Map<number, { at: number; wait: number }>();
+  /** Per host: when its idle sessions are tried again. */
+  readonly #idleRetry = new HostRetry();
   /** A database write failed (the data disk full, OPS-W-02): for the disk watch to be told. */
   onWriteFailed: ((err: unknown) => void) | null = null;
   // Said once until a write works again: not a log line per keystroke.
@@ -332,45 +315,7 @@ export class TerminalManager {
         this.#writeFailed('a command for the history', err);
       }
     };
-    // Broadcast from the write callback: the headless terminal parses in
-    // order, so a snapshot taken in a later callback plus every broadcast
-    // after it is exactly the stream, with nothing lost or doubled.
-    // Without tmux: no alternate screen, so what came before stays in the scrollback (altscreen.ts).
-    const alt = live.row.mode === 'memory' ? new AltScreenFilter() : null;
-    live.alt = alt;
-    // Flow control, as xterm advises: the headless terminal parses at its own pace and throws once
-    // 50 MB wait unparsed ("write data discarded"), out of the SSH event, which ended the process (a
-    // shell printing faster than it parses: `yes`, a big cat). The channel pauses meanwhile, and
-    // SSH's window holds the program on the host back.
-    let pending = 0;
-    let paused = false;
-    const onData = (d: Buffer) => {
-      const decoded = live.decoder.decode(d, { stream: true });
-      const was = alt?.on;
-      const text = alt ? alt.write(decoded) : decoded;
-      const now = alt?.on;
-      pending += text.length;
-      if (pending > PENDING_HIGH && !paused) {
-        paused = true;
-        channel.pause();
-        channel.stderr.pause();
-      }
-      if (text)
-        live.term.write(text, () => {
-          pending -= text.length;
-          if (paused && pending < PENDING_LOW) {
-            paused = false;
-            channel.resume();
-            channel.stderr.resume();
-          }
-          live.broadcast({ t: 'output', d: text });
-          live.recorder?.output(text);
-          if (now !== was) live.broadcast({ t: 'alt', on: !!now });
-        });
-      else if (now !== was) live.term.write('', () => live.broadcast({ t: 'alt', on: !!now }));
-    };
-    channel.on('data', onData);
-    channel.stderr.on('data', onData);
+    pumpOutput(live, channel);
     channel.on('close', (code: number | null) => this.#channelClosed(live, code));
     live.client!.on('error', () => {
       // A dropped connection closes the channel too; handled there.
@@ -394,7 +339,7 @@ export class TerminalManager {
     if (ended) {
       if (row) this.#safely('an ended session', () => this.ctx.db.delete(terminalSessions).where(eq(terminalSessions.id, live.row.id)).run());
       this.#ai.delete(live.row.id);
-      this.#leftCalls.drop(live.row.id);
+      if (this.#leftCalls.drop(live.row.id)) this.#untell(live.row.id, live.row.userId);
       live.broadcast({ t: 'exit', reason: 'ended' });
       this.#safely('an ended session', () => audit(this.ctx, { userId: live.row.userId, username: null, ip: null }, 'terminal.ended', live.hostName, { session: live.row.id, code }));
     } else {
@@ -444,7 +389,7 @@ export class TerminalManager {
       // cannot start (the data disk full) does not keep the session from its viewer.
       if (this.#row(row.id)?.recording) {
         try {
-          this.#record(live);
+          startRecording(this.ctx, live, (rec) => this.#recorderEnded(live, rec));
         } catch (err) {
           this.#writeFailed('a new recording', err);
         }
@@ -502,130 +447,81 @@ export class TerminalManager {
     live.broadcast({ t: 'viewers', viewers: live.viewerList() });
   }
 
-  /**
-   * A finger's scroll in Burrow's tmux: its copy mode, so the whole history
-   * is there (tmux redraws fast output instead of scrolling it, and the
-   * viewer's own scrollback stayed nearly empty). Scrolled back to the
-   * bottom, copy mode ends by itself (-e).
-   */
-  /**
-   * Burrow's tmux draws the session's screen again whole (reports d1113b, 92eaa5). tmux sends only what
-   * changed since what it last sent; a tab come back shows what was kept, replayed into a new
-   * terminal, and where that differs from tmux's own picture the rest stayed: two frames of a program
-   * through each other. A redraw of tmux's client only: the programs in it get no resize. Without
-   * Burrow's tmux (a shell, a tmux of the person's own, an assistant run straight in it), this viewer
-   * gets the screen again from the server's own copy, which is what those programs drew on.
-   */
+  /** The session's screen drawn again whole (screen.ts). */
   redraw(id: string, viewerId: string): void {
     const live = this.#live.get(id);
-    if (!live) return;
-    const name = live.row.tmuxName;
-    if (!name) {
-      const v = live.viewers.get(viewerId);
-      if (!v || v.redrawing) return;
-      v.redrawing = true;
-      // After what the headless terminal still parses, as on attach: no output lost or sent twice.
-      live.term.write('', () => {
-        v.redrawing = false;
-        if (live.viewers.get(viewerId) === v) live.send(v, { ...snapshotOf(live), redraw: true });
-      });
-      return;
-    }
-    if (!live.client) return;
-    // One at a time; one asked for meanwhile (the terminal fitted after the first, a moment later) runs after it.
-    if (live.redrawing) return void (live.redrawAgain = true);
-    live.redrawing = true;
-    const cmd = `${TMUX} list-clients -t ${name} -F '#{client_tty}' | while read -r c; do ${TMUX} refresh-client -t "$c"; done`;
-    void exec(live.client, cmd, 5_000)
-      .catch(() => {})
-      .finally(() => {
-        live.redrawing = false;
-        if (!live.redrawAgain) return;
-        live.redrawAgain = false;
-        this.redraw(id, viewerId);
-      });
+    if (live) redrawScreen(live, viewerId, () => this.redraw(id, viewerId));
   }
 
+  /** A finger's scroll in Burrow's tmux (screen.ts). */
   scroll(id: string, viewerId: string, lines: number): void {
     const live = this.#live.get(id);
-    // Someone watching scrolls their own view only; tmux's history is the session's.
-    if (live?.viewers.get(viewerId)?.watching) return;
-    const name = live?.row.tmuxName;
-    // Typed meanwhile: the keys win, the rest of the swipe is dropped.
-    if (!live || !name || !live.client || !lines || live.held !== null) return;
-    live.copyMode = true;
-    // One tmux command at a time: each is a round trip and a process on the
-    // host; what the finger adds meanwhile goes with the next one.
-    live.scrollPending += lines;
-    if (live.scrolling) return;
-    live.scrolling = true;
-    const step = async (): Promise<void> => {
-      const n = live.scrollPending;
-      live.scrollPending = 0;
-      const dir = n > 0 ? 'scroll-up' : 'scroll-down';
-      // A full-screen program on its alternate screen (less, man, vim without the mouse): arrow keys,
-      // as xterm's alternate scroll does; tmux's history only had what came before it. Not a tmux of
-      // the person's own: its shell would take them for its history.
-      const keys = `send-keys -t ${name} -N ${Math.abs(n)} ${n > 0 ? 'Up' : 'Down'}`;
-      const back = `copy-mode -e -t ${name} ; send-keys -t ${name} -X -N ${Math.abs(n)} ${dir}`;
-      const cmd = `${TMUX} if-shell -F -t ${name} '#{&&:#{alternate_on},#{!=:#{pane_current_command},tmux}}' '${keys}' '${back}'`;
-      if (n && live.client) await exec(live.client, cmd, 5_000).catch(() => {});
-      if (live.scrollPending) return step();
-      live.scrolling = false;
-    };
-    live.tmuxQueue = live.tmuxQueue.then(step);
+    if (live) scrollHistory(live, viewerId, lines);
   }
 
-  /**
-   * The session's history at once, for the viewer's own history layer: a
-   * finger then scrolls it on the phone at the screen's rate, not a tmux
-   * command over SSH per step (report: scrolling felt like a slow screen).
-   * Burrow's tmux: its history and screen (capture-pane, colours, wrapped
-   * lines joined); without tmux: the server's copy of the screen. A program
-   * on tmux's alternate screen (less, man) has no history there: `alt`, and
-   * the viewer scrolls it as before (arrow keys).
-   */
+  /** The session's history at once, for the viewer's own history layer (screen.ts). */
   async history(id: string, viewerId: string, mouse = false): Promise<void> {
     const live = this.#live.get(id);
-    const v = live?.viewers.get(viewerId);
-    if (!live || !v) return;
-    const name = live.row.tmuxName;
-    if (!name) {
-      // A full screen (a tmux attach puts the terminal on one) or a program with the mouse: a tmux of the person's own?
-      if ((mouse || live.alt?.on) && live.client) {
-        const r = await exec(live.client, ownTmuxHistoryCommand(), 10_000, HISTORY_BYTES + 1024).catch(() => null);
-        if (r?.code === 0) return live.send(v, { t: 'history', data: Buffer.byteLength(r.stdout) >= HISTORY_BYTES ? r.stdout.slice(r.stdout.indexOf('\n') + 1) : r.stdout });
-        if (r?.code === HISTORY_ALT) return live.send(v, { t: 'history', data: '', alt: true });
-        if (r && r.code !== OWN_NONE) return live.send(v, { t: 'history', data: '', failed: true });
-        // None (or the host could not be asked): as before. A program that took the mouse or holds the screen keeps its wheel or keys.
-        return live.send(v, { t: 'history', data: '', alt: true });
-      }
-      return live.send(v, { t: 'history', data: live.serializer.serialize({ scrollback: HISTORY_LINES, excludeModes: true, excludeAltBuffer: true }) });
-    }
-    if (!live.client) return live.send(v, { t: 'history', data: '', failed: true });
-    const r = await exec(live.client, historyCommand(name, mouse), 10_000, HISTORY_BYTES + 1024).catch(() => null);
-    if (r?.code === HISTORY_ALT) return live.send(v, { t: 'history', data: '', alt: true });
-    // Failed is not empty: the viewer says so instead of showing no history.
-    if (!r || r.code !== 0) return live.send(v, { t: 'history', data: '', failed: true });
-    // Cut at the size limit on the host (tail): the oldest lines go, not the screen's, and the first one cut is dropped whole.
-    const data = Buffer.byteLength(r.stdout) >= HISTORY_BYTES ? r.stdout.slice(r.stdout.indexOf('\n') + 1) : r.stdout;
-    live.send(v, { t: 'history', data });
+    if (live) await sendHistory(live, viewerId, mouse);
   }
 
   /**
    * A program in the session called for the person (3.0, "sessions that call you"): seen where
    * someone has it on a screen; else it waits for them ("waiting for you" in its list and tab) and
    * its owner's devices are told, at most once a minute, unless they turned that off for it.
+   *
+   * A bell on the screen as they left it is about what they read there (Claude Code rings a minute after
+   * its answer, 2026-12-24): nothing to call for. What it is about can be drawn after the bell, so the
+   * screen is looked at once more a moment later. A program's own words may be on no screen: always told.
    */
   #called(live: LiveSession, text: string | null): void {
+    if (live.seen) return;
+    if (text !== null || !live.looked) return this.#callOwner(live, text);
+    const unread = () => !sameLook(live.looked, lookOf(live.term));
+    // After the rest of the output this bell came in.
+    live.term.write('', () => {
+      if (unread()) return this.#callOwner(live, null);
+      if (live.bellAgain) return;
+      live.bellAgain = setTimeout(() => {
+        live.bellAgain = null;
+        if (this.#live.get(live.row.id) === live && unread()) this.#callOwner(live, null);
+      }, BELL_SETTLE_MS);
+      live.bellAgain.unref();
+    });
+  }
+
+  #callOwner(live: LiveSession, text: string | null): void {
     if (live.seen) return;
     const now = this.ctx.now();
     live.attention = { at: now, text };
     if (!live.row.notify || !this.notifier || now - live.toldAt < CALL_TOLD_MS) return;
     live.toldAt = now;
-    void this.notifier
-      .pushTo(live.row.userId, callNotice(live.row.title || live.hostName, live.row.id, text))
-      .catch((err: unknown) => this.ctx.log.warn({ session: live.row.id }, `terminal: telling of a call failed: ${(err as Error).message}`));
+    live.told = true;
+    const notice = callNotice(live.row.title || live.hostName, live.row.id, text);
+    this.#tell(live.row.id, (n) => n.pushTo(live.row.userId, notice));
+  }
+
+  /** One word after the other to a session's owner's devices. */
+  #tell(id: string, send: (n: Pick<Notifier, 'pushTo' | 'closeOn'>) => Promise<unknown>): void {
+    const n = this.notifier;
+    if (!n) return;
+    const p = (this.#telling.get(id) ?? Promise.resolve())
+      .then(() => send(n))
+      .catch((err: unknown) => this.ctx.log.warn({ session: id }, `terminal: telling of a call failed: ${(err as Error).message}`))
+      .then(() => void (this.#telling.get(id) === p && this.#telling.delete(id)));
+    this.#telling.set(id, p);
+  }
+
+  /** What a session called for is answered, or it ended: no longer waiting, its notification taken away. */
+  #answered(live: LiveSession): void {
+    live.attention = null;
+    if (!live.told) return;
+    live.told = false;
+    this.#untell(live.row.id, live.row.userId);
+  }
+
+  #untell(id: string, userId: number): void {
+    this.#tell(id, (n) => n.closeOn(userId, { topic: 'sessions', page: `/term/${id}` }));
   }
 
   /** What waits for the person in a session, live or with its connection lost (A3). */
@@ -634,13 +530,18 @@ export class TerminalManager {
     return live ? live.attention : this.#leftCalls.attention(id);
   }
 
-  /** A viewer has the session on a screen someone can see, or no longer: seen, what called is answered. */
-  seen(id: string, viewerId: string, on: boolean): void {
+  /**
+   * A viewer has the session on a screen someone can see, or no longer: seen, what called is answered.
+   * `read`: someone was at it until they left, and has seen what the screen shows now.
+   */
+  seen(id: string, viewerId: string, on: boolean, read = false): void {
     const live = this.#live.get(id);
     const v = live?.viewers.get(viewerId);
     if (!live || !v || v.watching) return;
+    const had = v.seen;
     v.seen = on;
-    if (on) live.attention = null;
+    if (on) this.#answered(live);
+    else if (had && read) live.term.write('', () => (live.looked = lookOf(live.term)));
   }
 
   /** One person's sessions waiting for them (3.0): for the badges, asked every few seconds. */
@@ -686,64 +587,14 @@ export class TerminalManager {
     // and a laptop tab losing focus took the session's size (review 2026-10-24).
     if (live.ownerId !== viewerId && isTermReply(data)) return;
     // Typed in: answered. A terminal's own answer to a program (a tab kept out of sight) is not typing.
-    if (!isTermReply(data)) live.attention = null;
+    if (!isTermReply(data)) {
+      this.#answered(live);
+      live.looked = null;
+    }
     // Typing makes this device the active one: the session takes its size.
     if (live.ownerId !== viewerId) this.#takeOwnership(live, v);
     this.#touch(live);
-    this.#write(live, data, true);
-  }
-
-  /** To the shell, out of tmux's history first if a finger scrolled into it. */
-  /**
-   * `typed`: what someone typed, for the history; tracked when it really
-   * goes to the shell (held while tmux leaves its history, the line's echo
-   * was looked for before it could be there).
-   */
-  #write(live: LiveSession, data: string, typed = false): void {
-    if (!live.channel) return;
-    // Leaving tmux's history: what is typed meanwhile waits, in order (a
-    // keyboard sends a key at a time; the later keys overtook the first).
-    if (live.held !== null) {
-      live.held += data;
-      if (typed) live.heldTyped += data;
-      return;
-    }
-    // Scrolled back into tmux's history: out of it first, so what is typed
-    // reaches the shell and not tmux's copy mode. After the scroll steps
-    // still queued (the rest of the swipe is dropped), and only when the
-    // pane is in a mode at all.
-    const name = live.row.tmuxName;
-    if ((live.copyMode || live.scrolling) && name && live.client) {
-      const client = live.client;
-      live.copyMode = false;
-      live.scrollPending = 0;
-      live.held = data;
-      live.heldTyped = typed ? data : '';
-      // Then its cursor row and screen: the server's copy still shows the history until tmux's redraw
-      // comes, and what is on the screen before the held keys is not their echo (trackTyped).
-      const leave = `${TMUX} if-shell -F -t ${name} '#{pane_in_mode}' 'send-keys -t ${name} -X cancel' 2>/dev/null; ${TMUX} display-message -p -t ${name} '#{cursor_y}' && ${TMUX} capture-pane -p -J -t ${name}`;
-      live.tmuxQueue = live.tmuxQueue
-        .then(() => exec(client, leave, 5_000))
-        .then(
-          (r) => {
-            const [cursor, ...screen] = r.stdout.split('\n');
-            return r.code === 0 && /^\d+$/.test(cursor ?? '') ? { cursorY: Number(cursor), screen } : null;
-          },
-          () => null,
-        )
-        .then((seen) => {
-          const d = live.held ?? '';
-          const t = live.heldTyped;
-          live.held = null;
-          live.heldTyped = '';
-          if (t) live.trackTyped(t, seen);
-          if (d) live.channel?.write(d);
-        });
-      return;
-    }
-    if (typed) live.trackTyped(data);
-    live.startupNow?.();
-    live.channel.write(data);
+    writeToShell(live, data, true);
   }
 
   /**
@@ -761,7 +612,7 @@ export class TerminalManager {
     if (!pw) return live.send(v, { t: 'notice', code: 'no_password' });
     // Like typing (in tmux's history it went to copy mode's keys), but never
     // into the line tracked for the history.
-    this.#write(live, pw);
+    writeToShell(live, pw);
     live.send(v, { t: 'notice', code: 'password_sent' });
     this.#safely('the audit of a pasted password', () => audit(this.ctx, who, 'terminal.password_paste', live.hostName, { session: id }));
   }
@@ -841,7 +692,7 @@ export class TerminalManager {
     if (live) {
       const wasOn = live.row.recording;
       live.row.recording = on;
-      if (on && !live.recorder?.active && !wasOn) this.#record(live);
+      if (on && !live.recorder?.active && !wasOn) startRecording(this.ctx, live, (rec) => this.#recorderEnded(live, rec));
       if (!on) {
         // One still waiting for its first screen too: off and on again at once left it open
         // beside the next one, never ended (audit 2026-11-09).
@@ -854,22 +705,6 @@ export class TerminalManager {
     }
     audit(this.ctx, actor, on ? 'terminal.record' : 'terminal.record_stop', this.#hostName(row), { session: id });
     return this.#info({ ...row, recording: on })!;
-  }
-
-  #record(live: LiveSession): void {
-    const rec = new Recorder(this.ctx, { id: live.row.id, hostName: live.hostName, title: live.row.title, userId: live.row.userId }, live.cols, live.rows);
-    // What is on the screen now first, so the recording does not start on a
-    // blank one; taken in the write queue's order, and the recorder takes
-    // output only after it (what was queued before is in that screen already).
-    live.recorder = null;
-    live.recorderStarting = rec;
-    rec.onEnd = () => this.#recorderEnded(live, rec);
-    live.term.write('', () => {
-      if (live.recorderStarting !== rec || !live.row.recording || live.closing) return rec.stop();
-      live.recorderStarting = null;
-      rec.output(live.serializer.serialize({ scrollback: 0 }) + screenModes(live.term));
-      live.recorder = rec;
-    });
   }
 
   /**
@@ -910,7 +745,7 @@ export class TerminalManager {
     }
     this.ctx.db.delete(terminalSessions).where(eq(terminalSessions.id, id)).run();
     this.#ai.delete(id);
-    this.#leftCalls.drop(id);
+    if (this.#leftCalls.drop(id) || live?.told) this.#untell(id, row.userId);
     if (live) {
       live.closing = true;
       this.#live.delete(id);
@@ -924,7 +759,6 @@ export class TerminalManager {
 
   /** The session's tmux session on the host, ended and seen gone: true, or why not. */
   async #endTmux(row: Row, client: Client | null): Promise<true | HttpError> {
-    const kill = `${TMUX} kill-session -t ${row.tmuxName} 2>/dev/null; ${TMUX} has-session -t ${row.tmuxName} 2>/dev/null && echo @@alive; true`;
     const unreachable = new HttpError(503, 'host_unreachable', 'The host cannot be reached, so its tmux session was not ended.');
     let own: Client | null = null;
     try {
@@ -934,7 +768,7 @@ export class TerminalManager {
         if (!conn || !('client' in conn)) return unreachable;
         own = conn.client;
       }
-      const r = await exec((client ?? own)!, kill, 10_000).catch(() => null);
+      const r = await exec((client ?? own)!, tmuxEndScript(row.tmuxName!), 10_000).catch(() => null);
       if (!r) return unreachable;
       return r.stdout.includes('@@alive') ? new HttpError(409, 'not_ended', 'The tmux session on the host did not end.') : true;
     } finally {
@@ -974,41 +808,13 @@ export class TerminalManager {
    */
   async runForCompletion(id: string, viewedBy: string, script: string[] | string, cwd: string | null): Promise<string> {
     const live = this.#viewedOrThrow(id, viewedBy);
-    const cmd = Array.isArray(script) ? script.map(shellQuote).join(' ') : script;
-    const dir = cwd ?? live.shell.cwd;
-    const full = dir ? `cd ${shellQuote(dir)} 2>/dev/null; ${cmd}` : cmd;
-    const r = await exec(live.client!, full, 5000, 512 * 1024);
-    return r.stdout;
+    return runIn(live, script, cwd);
   }
 
   /** List a directory over SFTP on the session's connection. */
   async listPath(id: string, viewedBy: string, path: string, cwd: string | null): Promise<{ dir: string; entries: PathEntry[] }> {
     const live = this.#viewedOrThrow(id, viewedBy);
-    live.sftp ??= new Promise<SFTPWrapper>((resolve, reject) => live.client!.sftp((err, s) => (err ? reject(err) : resolve(s))));
-    let sftp: SFTPWrapper;
-    try {
-      sftp = await live.sftp;
-    } catch (err) {
-      live.sftp = null;
-      throw new HttpError(502, 'sftp_unavailable', (err as Error).message);
-    }
-    const home = await new Promise<string>((resolve) => sftp.realpath('.', (err, p) => resolve(err ? '/' : p)));
-    const base = cwd ?? live.shell.cwd ?? home;
-    // "~" and "~/..." are the home; "~name" (another user's) is left as typed.
-    let dir = path === '~' || path.startsWith('~/') ? home + path.slice(1) : path.startsWith('/') ? path : `${base.replace(/\/$/, '')}/${path}`;
-    if (!dir) dir = base;
-    const list = await new Promise<{ filename: string; longname: string; attrs: { mode: number } }[]>((resolve, reject) =>
-      sftp.readdir(dir, (err, l) => (err ? reject(err) : resolve(l))),
-    ).catch(() => []);
-    const entries = list
-      .slice(0, 1000)
-      .map((e) => ({
-        name: e.filename,
-        dir: (e.attrs.mode & 0o170000) === 0o040000,
-        link: (e.attrs.mode & 0o170000) === 0o120000,
-      }))
-      .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
-    return { dir, entries };
+    return listIn(live, path, cwd);
   }
 
   /** Before a host is deleted: end its sessions (the rows cascade anyway). */
@@ -1076,15 +882,13 @@ export class TerminalManager {
       const now = this.ctx.now();
       for (const r of this.ctx.db.select().from(terminalSessions).all()) {
         if (r.mode !== 'tmux' || !r.notify || this.#live.has(r.id)) continue;
-        const held = this.#callRetry.get(r.hostId);
-        if (held && now < held.at) continue;
+        if (this.#callRetry.waits(r.hostId, now)) continue;
         try {
           await this.#reattach(r);
-          this.#callRetry.delete(r.hostId);
+          this.#callRetry.reached(r.hostId);
         } catch (err) {
           if (err instanceof HttpError && err.status === 410) continue;
-          const wait = held ? Math.min(held.wait * 2, IDLE_RETRY_MAX_MS) : IDLE_RETRY_MS;
-          this.#callRetry.set(r.hostId, { at: now + wait, wait });
+          this.#callRetry.failed(r.hostId, now);
         }
       }
     } finally {
@@ -1106,15 +910,13 @@ export class TerminalManager {
       for (const r of this.ctx.db.select().from(terminalSessions).all()) {
         const live = this.#live.get(r.id);
         if (r.lastActivityAt >= cutoff || (live && live.viewers.size > 0)) continue;
-        const held = this.#idleRetry.get(r.hostId);
-        if (held && now < held.at) continue;
+        if (this.#idleRetry.waits(r.hostId, now)) continue;
         try {
           await this.close(r.id, { userId: null, username: null, ip: null }, 'idle');
-          this.#idleRetry.delete(r.hostId);
+          this.#idleRetry.reached(r.hostId);
         } catch (err) {
           if (err instanceof HttpError && err.status === 404) continue;
-          const wait = held ? Math.min(held.wait * 2, IDLE_RETRY_MAX_MS) : IDLE_RETRY_MS;
-          this.#idleRetry.set(r.hostId, { at: now + wait, wait });
+          this.#idleRetry.failed(r.hostId, now);
         }
       }
     } finally {

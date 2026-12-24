@@ -139,8 +139,9 @@ export type ClientMessage =
   // The server does it; the password never reaches the browser.
   | { t: 'password' }
   // This viewer has the session on a screen someone can see (in sight, the page in front), or no longer:
-  // a call from it goes out only while no viewer has (3.0, sessions that call you).
-  | { t: 'seen'; on: boolean };
+  // a call from it goes out only while no viewer has (3.0, sessions that call you). `read`, on leaving:
+  // someone was at it until now, so what is on the screen has been seen and a bell about it says nothing new.
+  | { t: 'seen'; on: boolean; read?: boolean };
 
 // What the shell integration (or, without it, a best guess) says about the
 // shell in a session. Drives auto-complete in the client.
@@ -193,7 +194,7 @@ export const clientMessage: z.ZodType<ClientMessage> = z.discriminatedUnion('t',
   z.object({ t: z.literal('password') }),
   z.object({ t: z.literal('history'), mouse: z.boolean().optional() }),
   z.object({ t: z.literal('redraw') }),
-  z.object({ t: z.literal('seen'), on: z.boolean() }),
+  z.object({ t: z.literal('seen'), on: z.boolean(), read: z.boolean().optional() }),
 ]);
 
 // ---- Snippets

@@ -8,14 +8,17 @@
 </script>
 
 <script lang="ts">
-  import { scrollCue } from '../lib/scrollcue.js';
   import { composePlan, oneLine, pasteSafely } from '../lib/pastesafe.js';
-  import { fingerSpeed, speedUp } from '../lib/wheel.js';
   import { TermPick as Pick } from '../lib/termpick.svelte.js';
   import { ask } from '../lib/confirm.svelte.js';
   import { keyBars, softKeyboard } from '../lib/keyboard.svelte.js';
   import Icon from './Icon.svelte';
+  import TermCompose from './TermCompose.svelte';
+  import TermHistory from './TermHistory.svelte';
+  import TermKeys from './TermKeys.svelte';
   import TermPick from './TermPick.svelte';
+  import TermSearch from './TermSearch.svelte';
+  import TermSuggest from './TermSuggest.svelte';
   import { Terminal as XTerm } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
   import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -32,11 +35,14 @@
   import { copyText, toast } from '../lib/ui.svelte.js';
   import { onDestroy, untrack } from 'svelte';
   import { sendQueue } from '../lib/sendqueue.js';
+  import { HistoryLayer, type HistoryAnswer } from '../lib/termlayer.svelte.js';
+  import { TermScroll } from '../lib/termscroll.js';
+  import { TermTouch } from '../lib/termtouch.js';
+  import { OrderedWrites } from '../lib/termwrites.js';
   import { cssVar, termTheme } from '../lib/termtheme.js';
-  import { ansiLines } from '../lib/ansi.js';
   import { touch } from '../lib/touch.js';
   import { prefs, savePrefs } from '../lib/sessions.svelte.js';
-  import { applyModifiers, DEFAULT_BAR, parseBar, volumeUpKey, type BarKey, type DeviceTerminal } from '../lib/terminal.js';
+  import { applyModifiers, DEFAULT_BAR, parseBar, volumeUpKey, type DeviceTerminal } from '../lib/terminal.js';
 
   // The terminal itself, without knowing where its bytes go: xterm, the
   // suggestion chips, the compose box and the key bar. Used for sessions on
@@ -127,10 +133,9 @@
     // first key, and the typed text ended in tmux's copy mode (audit BR-01).
     // Not the wheel's own reports, which are how a glide scrolls a program.
     if (!d.startsWith('\x1b[<') && !d.startsWith('\x1b[M')) {
-      glide++;
-      scrollPending = 0;
+      scroll.typed();
       // Typed: back to the live screen (not the terminal's own answers, a focus report).
-      if (layer && !isTermReply(d)) closeLayer();
+      if (!isTermReply(d)) layer.close();
     }
     toSession(d);
   }
@@ -153,37 +158,12 @@
 
   // ---- output side, driven by the parent
 
-  // xterm parses what is written later (write is queued), a size or a reset
-  // took effect at once: output from before a size change was then read at
-  // the new size. A size or a reset waits for the writes before it, and the
-  // writes after it wait for it (AUDIT2 TERM-14).
-  let inflight = 0;
-  let waiting: (() => void)[] = [];
-  function put(data: string, done?: () => void): void {
-    const t = term;
-    if (!t) return;
-    if (waiting.length) return void waiting.push(() => term === t && written(t, data, done));
-    written(t, data, done);
-  }
-  function written(t: XTerm, data: string, done?: () => void): void {
-    inflight++;
-    t.write(data, () => {
-      if (term !== t) return;
-      inflight--;
-      done?.();
-      while (!inflight && waiting.length) waiting.shift()!();
-    });
-  }
-  function inTurn(fn: (t: XTerm) => void): void {
-    const t = term;
-    if (!t) return;
-    if (!inflight && !waiting.length) fn(t);
-    else waiting.push(() => term === t && fn(t));
-  }
+  // A size or a reset waits for the writes before it (lib/termwrites.ts).
+  const writes = new OrderedWrites<XTerm>();
 
   export function write(data: string): void {
-    put(data);
-    if (layer?.lines) layer.newer = true;
+    writes.put(data);
+    layer.output();
   }
 
   // Output played again (a kept tab back in front, lib/termpool.ts): the
@@ -193,22 +173,22 @@
   export function replay(data: string): void {
     if (!term) return;
     replaying++;
-    put(data, () => replaying--);
+    writes.put(data, () => replaying--);
   }
 
   /** A full screen (snapshot) at a given size. */
   export function reset(data: string, cols: number, rows: number): void {
-    closeLayer();
-    inTurn((t) => {
+    layer.close();
+    writes.inTurn((t, now) => {
       t.reset();
       t.resize(cols, rows);
-      written(t, data);
+      now(data);
     });
   }
 
   /** The size the session runs at; ours when we own it, else shown as is. */
   export function applySize(cols: number, rows: number, isOwner: boolean): void {
-    if (!isOwner) return inTurn((t) => t.resize(cols, rows));
+    if (!isOwner) return writes.inTurn((t) => t.resize(cols, rows));
     const moved = fitHere();
     // Ours, but the session runs at another size (reported while the
     // keyboard or the text box took room): tell it this one, or the program
@@ -221,17 +201,16 @@
 
   let searchAddon: SearchAddon | null = null;
   let searching = $state(false);
-  let query = $state('');
   let matchCase = $state(false);
   let found = $state<{ at: number; of: number } | null>(null);
-  let searchEl: HTMLInputElement | undefined = $state();
+  let searchBar: TermSearch | undefined = $state();
   const DECORATIONS = { matchOverviewRuler: '#888', activeMatchColorOverviewRuler: '#888', matchBackground: '#d9a40066', activeMatchBackground: '#d9a400' };
 
   export function openSearch(): void {
     searching = true;
-    queueMicrotask(() => searchEl?.focus());
+    queueMicrotask(() => searchBar?.focus());
   }
-  function find(dir: 1 | -1) {
+  function find(query: string, dir: 1 | -1) {
     if (!searchAddon || !query) return void (found = null);
     const opts = { caseSensitive: matchCase, decorations: DECORATIONS };
     if (dir === 1) searchAddon.findNext(query, opts);
@@ -239,7 +218,6 @@
   }
   function closeSearch() {
     searching = false;
-    query = '';
     found = null;
     searchAddon?.clearDecorations();
     term?.focus();
@@ -363,7 +341,7 @@
     const line = oneLine(command);
     if (prefs.compose) {
       composeText = line;
-      composeEl?.focus();
+      composeBox?.focus();
       return;
     }
     oninput(`\x05\x15${line}`);
@@ -386,7 +364,7 @@
     // Several lines: into the text box, to be looked at and sent by hand.
     if (!prefs.compose) toggleCompose();
     composeText = how.stage;
-    queueMicrotask(() => composeEl?.focus());
+    queueMicrotask(() => composeBox?.focus());
   }
 
   // Text and its Enter go out as separate writes, a moment apart. Arriving
@@ -405,7 +383,7 @@
     prefs.compose = !prefs.compose;
     savePrefs();
     suggestions = [];
-    setTimeout(() => (prefs.compose ? composeEl?.focus() : term?.focus()), 50);
+    setTimeout(() => (prefs.compose ? composeBox?.focus() : term?.focus()), 50);
   }
 
   // ---- auto-complete
@@ -499,30 +477,13 @@
   }
 
   // Held down (a phone) or right-clicked: a history chip asks to be forgotten.
-  let chipTimer: ReturnType<typeof setTimeout> | null = null;
-  let chipHeld = false;
   async function forget(s: Suggestion) {
     if (!onforget || s.kind !== 'history') return;
     if (!(await ask({ text: t('term.forgetConfirm', { command: s.label }), confirm: t('term.forget'), danger: true }))) return;
     onforget(s.label);
     suggestions = suggestions.filter((x) => !(x.kind === 'history' && x.label === s.label));
   }
-  function chipDown(s: Suggestion) {
-    chipHeld = false;
-    if (!onforget || s.kind !== 'history') return;
-    chipTimer = setTimeout(() => {
-      chipHeld = true;
-      forget(s);
-    }, 600);
-  }
-  function chipUp() {
-    if (chipTimer) clearTimeout(chipTimer);
-    chipTimer = null;
-  }
-
   function pick(s: Suggestion) {
-    // The click that ends a hold picks nothing.
-    if (chipHeld) return void (chipHeld = false);
     suggestions = [];
     // Typed on after the list was made: only the rest (typed past it: nothing).
     const now = currentInput(prefs.compose && fromBox)?.text ?? suggestedFor;
@@ -531,7 +492,7 @@
     const insert = oneLine(s.insert.slice(ahead.length));
     if (prefs.compose && fromBox) {
       composeText += insert;
-      composeEl?.focus();
+      composeBox?.focus();
       scheduleComplete();
       return;
     }
@@ -547,7 +508,7 @@
     if (composeText) drafts.set(draftKey, composeText);
     else drafts.delete(draftKey);
   });
-  let composeEl: HTMLTextAreaElement | undefined = $state();
+  let composeBox: TermCompose | undefined = $state();
   // Typing straight into the terminal with the keyboard up: the box folds
   // to a key in the bar, so the terminal gets its rows (on a foldable's
   // inner screen an assistant's input line fell off: report e03c6e). A tap
@@ -557,7 +518,7 @@
   const composeFolded = $derived(prefs.compose && softKeyboard.open && termFocused && !unfolded && !composeText);
   function unfoldCompose() {
     unfolded = true;
-    setTimeout(() => composeEl?.focus(), 0);
+    setTimeout(() => composeBox?.focus(), 0);
   }
 
   function sendCompose(enter = true) {
@@ -565,7 +526,7 @@
     // the box emptied as if sent (AUDIT2 TERM-06).
     if (!canSend) {
       toast(t('term.notSent'));
-      composeEl?.focus();
+      composeBox?.focus();
       return;
     }
     const plan = composePlan(composeText, enter, !!term?.modes.bracketedPasteMode);
@@ -573,7 +534,7 @@
       // Held with several lines: nothing goes out (a line break could run a
       // line); they stay here to be sent with Send.
       toast(t('term.keepLines'));
-      composeEl?.focus();
+      composeBox?.focus();
       return;
     }
     if ('paste' in plan) {
@@ -586,7 +547,7 @@
     composeText = '';
     suggestions = [];
     aiLine = null;
-    composeEl?.focus();
+    composeBox?.focus();
   }
 
   // The text box in the terminal's own font size, one line of it high (and
@@ -594,59 +555,10 @@
   // box that looked empty (reports efc5af, 03f3f5).
   const composeLine = $derived(Math.round(prefs.fontSize * 1.4));
   const composeOne = $derived(Math.max(28, composeLine + 10));
-  function autoGrow() {
-    const box = composeEl;
-    if (!box) return;
-    box.style.height = `${composeOne}px`;
-    // Empty: one line, whatever the placeholder (which can wrap) measures.
-    if (!box.value) return;
-    if (box.scrollHeight > box.clientHeight) {
-      box.style.height = `${Math.min(box.scrollHeight + 2, window.innerHeight * 0.3)}px`;
-      box.style.overflowY = box.scrollHeight + 2 > window.innerHeight * 0.3 ? 'auto' : 'hidden';
-    }
-  }
-  // Also after sending (the box empties) or a suggestion is added.
-  $effect(() => {
-    void composeText;
-    queueMicrotask(autoGrow);
-  });
-
-  let shiftHeld = false;
-  function composeKey(e: KeyboardEvent) {
-    shiftHeld = e.shiftKey;
-    // Enter sends; Shift+Enter makes a new line.
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      enterPressed();
-    }
-  }
   function enterPressed() {
     if (composeText.trim()) sendCompose(true);
     else oninput('\r');
   }
-  // A phone's keyboard often sends its Enter as "a new line" (no Enter
-  // key event, or one marked as composing): that sends too.
-  function composeBeforeInput(e: InputEvent) {
-    if (e.inputType !== 'insertLineBreak' || shiftHeld) return;
-    e.preventDefault();
-    enterPressed();
-  }
-
-  // The send button sends and runs. Held down: onto the line without Enter, to edit there.
-  let holdTimer: ReturnType<typeof setTimeout> | null = null;
-  let held = false;
-  function sendDown() {
-    held = false;
-    holdTimer = setTimeout(() => {
-      held = true;
-      if (composeText) sendCompose(false);
-    }, 500);
-  }
-  function sendUp() {
-    if (holdTimer) clearTimeout(holdTimer);
-    holdTimer = null;
-  }
-
   // The text size is set on the terminal there is (below), not by making a new
   // one: a zoom or a pinch built it afresh, and the screen and its history were
   // gone while the session went on (AUDIT2 TERM-04).
@@ -704,8 +616,7 @@
         xterm.options.fontFamily = family;
         refit(true);
       });
-    inflight = 0;
-    waiting = [];
+    writes.use(xterm);
     fit = fitAddon;
     untrack(() => onready?.(xterm));
 
@@ -722,13 +633,7 @@
     const onData = xterm.onData((d) => {
       // Its answers to the questions in output played again went out the first time; keys typed meanwhile go (review 2026-10-24: every Esc-led key was dropped).
       if (replaying && isTermReply(d)) return;
-      // Mouse reports (a finger's scroll as the wheel) of one moment go out
-      // as one message: a flick made dozens, each its own round trip.
-      if (d.startsWith('\x1b[<') || d.startsWith('\x1b[M')) {
-        mouseBuf += d;
-        if (mouseBuf === d) queueMicrotask(oninputMouse);
-        return;
-      }
+      if (d.startsWith('\x1b[<') || d.startsWith('\x1b[M')) return scroll.mouseReport(d);
       oninput(typedKey(d));
     });
     // Focusing the terminal on this device takes over the size, like tmux's
@@ -783,30 +688,7 @@
     ta?.addEventListener('blur', onTextBlur);
     // A terminal bell: a short buzz, as a phone does for a message.
     const onBell = xterm.onBell(() => navigator.vibrate?.(60));
-    // Shift + the wheel scrolls Burrow's own history, also under a program
-    // that takes the mouse (the wheel alone scrolls that program's).
-    // In Burrow's tmux the wheel goes back through tmux's history, as a finger
-    // does: output that came too fast was redrawn by tmux, not scrolled, and is
-    // only there (review 2026-10-24: the wheel found nothing above the screen).
-    let wheelPx = 0;
-    const onWheel = (e: WheelEvent) => {
-      if (e.shiftKey && xterm.modes.mouseTrackingMode !== 'none') {
-        e.preventDefault();
-        e.stopPropagation();
-        // Shift turns the wheel sideways in some browsers.
-        xterm.scrollLines(Math.sign(e.deltaY || e.deltaX) * 3);
-      } else if (!e.shiftKey && (onscrollback || arrowScroll) && xterm.modes.mouseTrackingMode === 'none') {
-        e.preventDefault();
-        e.stopPropagation();
-        const cell = (xterm.element?.clientHeight ?? 0) / xterm.rows || 16;
-        wheelPx += e.deltaMode === 1 ? e.deltaY * cell : e.deltaMode === 2 ? e.deltaY * cell * xterm.rows : e.deltaY;
-        const lines = Math.trunc(wheelPx / cell);
-        if (!lines) return;
-        wheelPx -= lines * cell;
-        if (arrowScroll) arrows(-lines);
-        else scrollBack(-lines);
-      }
-    };
+    const onWheel = (e: WheelEvent) => scroll.wheel(e);
     xterm.element?.addEventListener('wheel', onWheel, { capture: true, passive: false });
 
     const ro = new ResizeObserver(refitSettled);
@@ -831,6 +713,7 @@
       if (completeTimer) clearTimeout(completeTimer);
       xterm.dispose();
       term = null;
+      writes.use(null);
       fit = null;
     };
   });
@@ -878,58 +761,10 @@
     };
   });
 
-  // A cursor or delete key of the bar held down goes again and again, as a keyboard's own does:
-  // a whole line took a tap per letter (report 0bc1fe; Termux's extra keys repeat the arrows too).
-  // The key then went while held: the click of letting go sends nothing more.
-  const REPEAT_AFTER_MS = 400;
-  const REPEAT_EVERY_MS = 60;
-  type Hold = { wait: ReturnType<typeof setTimeout> | null; every: ReturnType<typeof setInterval> | null; went: boolean };
-  let hold: Hold | null = null;
-  function holdKey(k: BarKey) {
-    letGo();
-    hold = null;
-    if (!k.repeat || k.send === undefined) return;
-    const send = k.send;
-    const h: Hold = { wait: null, every: null, went: false };
-    h.wait = setTimeout(() => {
-      h.wait = null;
-      // With a sticky Ctrl or Alt: each repeat the same key (Ctrl+Left word after word).
-      const d = typedKey(send);
-      h.went = true;
-      oninput(d);
-      h.every = setInterval(() => oninput(d), REPEAT_EVERY_MS);
-    }, REPEAT_AFTER_MS);
-    hold = h;
+  // Typing in the text box: it keeps the focus (and its keyboard); the bar's key went to the shell all the same.
+  function keyPressed() {
+    if (!composeBox?.focused()) term?.focus();
   }
-  function letGo() {
-    if (hold?.wait) clearTimeout(hold.wait);
-    if (hold?.every) clearInterval(hold.every);
-    if (hold) hold.wait = hold.every = null;
-  }
-  onDestroy(letGo);
-  function pressBar(k: BarKey) {
-    const went = hold?.went;
-    hold = null;
-    if (went) return;
-    press(k);
-  }
-  function press(k: BarKey) {
-    if (k.mod === 'ctrl') ctrl = !ctrl;
-    else if (k.mod === 'alt') alt = !alt;
-    else if (k.send !== undefined) oninput(typedKey(k.send));
-    // Typing in the text box: it keeps the focus (and its keyboard); the key went to the shell all the same.
-    if (!composeEl || document.activeElement !== composeEl) term?.focus();
-  }
-
-  // ---- gestures: pinch to zoom, horizontal swipe to switch session
-
-  // Two fingers: apart or together is zoom, side by side up or down scrolls
-  // Burrow's own history (also under a program that takes the mouse, where
-  // one finger scrolls that program's history: a tmux of your own).
-  let pinch: { dist: number; size: number; y: number; mode: 'zoom' | 'scroll' | null; lines: number } | null = null;
-  const midY = (e: TouchEvent) => (e.touches[0]!.clientY + e.touches[1]!.clientY) / 2;
-  let swipe: { x: number; y: number; at: number } | null = null;
-  const dist = (e: TouchEvent) => Math.hypot(e.touches[0]!.clientX - e.touches[1]!.clientX, e.touches[0]!.clientY - e.touches[1]!.clientY);
 
   // ---- select and copy with a finger: hold on a word, drag to take more
 
@@ -995,411 +830,37 @@
     term?.focus();
   }
 
-  function touchStart(e: TouchEvent) {
-    noteTouch(e, el ?? null);
-    // The history layer scrolls itself (the device's own scrolling and selection).
-    if (inLayer(e)) return;
-    // The selection's own buttons: theirs, not a tap on the terminal (which clears it).
-    if ((e.target as Element | null)?.closest?.('.pickbar, .grip')) return;
-    selection.cancelHold();
-    if (e.touches.length === 1 && selection.picked) selection.clear();
-    if (e.touches.length === 1) selection.hold(e.touches[0]!.clientX, e.touches[0]!.clientY, () => glide++);
-    if (e.touches.length === 2) {
-      pinch = { dist: dist(e), size: prefs.fontSize, y: midY(e), mode: null, lines: 0 };
-      swipe = null;
-    } else if (e.touches.length === 1) {
-      swipe = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, at: performance.now() };
-      wheelY = e.touches[0]!.clientY;
-      wheelAt = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY };
-      // A new touch stops a glide.
-      glide++;
-      track = [];
-      wheelCarry = 0;
-    }
-  }
-  // A program that takes the mouse (tmux with "mouse on", vim, htop) has
-  // no scrollback here: a finger's scroll becomes its mouse wheel, so tmux
-  // scrolls its own history. xterm turns the wheel into the program's codes.
-  // Like a phone's own scrolling (and Termius): the wheel turns once a frame
-  // with what the finger moved, and after a flick it glides on and slows.
-  let wheelY = 0;
-  // Where the swipe began: the wheel turns there. Where the finger is now
-  // could be over tmux's status line, where the wheel scrolls nothing.
-  let wheelAt = { x: 0, y: 0 };
-  let mouseBuf = '';
-  let track: { y: number; t: number }[] = [];
-  let glide = 0;
-  function oninputMouse() {
-    const d = mouseBuf;
-    mouseBuf = '';
-    if (d) oninput(d);
-  }
-  let wheelCarry = 0;
-  function turnWheel(y: number, speed: number) {
-    if (!term?.element) return;
-    // The history layer, open or on its way: by the pixel, as the finger went (lines are for the session).
-    // Not sped up as tmux's own history is: opened that much further back, it lay well above where the
-    // finger began (report 622704).
-    if (layer) {
-      if (layerPlaced) moveLayer(y - wheelY);
-      else layerPx += y - wheelY;
-      wheelY = y;
-      return;
-    }
-    const cell = term.element.clientHeight / term.rows;
-    const moved = Math.trunc((y - wheelY) / cell);
-    if (!moved) return;
-    wheelY += moved * cell;
-    let steps = moved;
-    // Scrolled on the host (a tmux, a program with the mouse): faster with
-    // a faster finger (lib/wheel.ts). Burrow's own history stays one to one.
-    if (term.modes.mouseTrackingMode !== 'none' || onscrollback) {
-      wheelCarry += moved * speedUp(speed);
-      steps = Math.trunc(wheelCarry);
-      wheelCarry -= steps;
-      if (!steps) return;
-    }
-    // A full-screen program without the mouse: arrow keys (review 2026-10-24: its screen was not scrolled at all).
-    // Unless it is a tmux of the person's own (a `tmux attach` without Burrow's tmux, its mouse off): that
-    // tmux's history in the layer. The session says which (alt: the keys, for a while after).
-    if (term.modes.mouseTrackingMode === 'none' && arrowScroll) {
-      if (onhistory && performance.now() >= altUntil && (layer || steps > 0)) return scrollBack(steps, 'keys', moved);
-      if (performance.now() < altUntil) altUntil = performance.now() + ALT_KEEP_MS;
-      return arrows(steps);
-    }
-    // A plain shell: Burrow's own history, line by line (xterm reads a wheel
-    // there only on an inner element, which an event sent here never reaches).
-    if (term.modes.mouseTrackingMode === 'none') return scrollBack(steps, null, moved);
-    // A program that took the mouse: its wheel, unless it is a tmux of the person's own (Claude
-    // Code in it): that tmux's history in the layer. The session says which (alt: the wheel, for
-    // a while after; asked again on the next swipe).
-    if (onhistory) {
-      if (performance.now() < altUntil) altUntil = performance.now() + ALT_KEEP_MS;
-      else if (layer || steps > 0) return scrollBack(steps, 'mouse', moved);
-    }
-    turnProgramWheel(steps);
-  }
-  // A notch for every this many lines the finger moved: a notch a line ran Claude Code's view (and a
-  // tmux's copy mode, five lines a notch) far ahead of the finger (the user, 2026-11-07).
-  const LINES_PER_NOTCH = 2;
-  let notchCarry = 0;
-  /** The wheel of a program that took the mouse, for `steps` lines the finger moved (finger down, positive: back). */
-  function turnProgramWheel(steps: number) {
-    if (!term?.element) return;
-    notchCarry += steps / LINES_PER_NOTCH;
-    let notches = Math.trunc(notchCarry);
-    notchCarry -= notches;
-    // In lines, one notch each: in pixels xterm took a row's height for a trackpad's small step and
-    // sent a notch for every third, Claude Code's own scroll slow and jerky (2026-11-06).
-    const at = { clientX: wheelAt.x, clientY: wheelAt.y, bubbles: true, cancelable: true, deltaMode: WheelEvent.DOM_DELTA_LINE };
-    // Finger down: back in history (the wheel turned up).
-    for (; notches !== 0; notches -= Math.sign(notches)) term.element.dispatchEvent(new WheelEvent('wheel', { ...at, deltaY: -Math.sign(notches) }));
-  }
-  /** Up (back) or down by arrow keys, in the cursor mode the program asked for. */
-  function arrows(lines: number) {
-    if (!term || !lines) return;
-    const app = term.modes.applicationCursorKeysMode;
-    oninput((lines > 0 ? (app ? '\x1bOA' : '\x1b[A') : app ? '\x1bOB' : '\x1b[B').repeat(Math.min(Math.abs(lines), 50)));
-  }
-  // Back through the history: Burrow's own, or (a session in Burrow's tmux)
-  // tmux's, gathered for a moment so a flick is one message, not dozens.
-  let scrollPending = 0;
-  /** `over`: what the finger is over when it is not the session's own history: a program with the mouse, or one taking keys.
-   *  `layerLines`: how far back the history layer opens, the finger's own lines when `lines` were sped up for the host. */
-  function scrollBack(lines: number, over: Over = null, layerLines = lines) {
-    // The history layer: asked for, or open (moved by the finger itself, in turnWheel).
-    if (layer) {
-      if (!layerPlaced) layerPx += lines * cellPx();
-      else moveLayer(lines * cellPx());
-      return;
-    }
-    // A program on tmux's alternate screen (less, man): as before, a while after the server said so.
-    const legacy = performance.now() < altUntil;
-    if (legacy) altUntil = performance.now() + ALT_KEEP_MS;
-    if (onhistory && !legacy) {
-      if (layerLines > 0) openLayer(layerLines, over);
-      // Forward from the live screen: nothing is below it.
-      return;
-    }
-    if (!onscrollback) return void term?.scrollLines(-lines);
-    if (!scrollPending)
-      setTimeout(() => {
-        const n = scrollPending;
-        scrollPending = 0;
-        if (n) onscrollback?.(n);
-      }, 40);
-    scrollPending += lines;
-  }
-  // ---- the history layer (2.19.0): scrolled back, the session's whole
-  // history is fetched once and shown over the terminal in a box the device
-  // scrolls itself, at the screen's rate, with its own fling and selection.
-  // Before, each step of a finger was a tmux command over SSH and a redraw
-  // back (Burrow's tmux): a few frames a second. Typing, scrolling to the
-  // bottom, Escape or "Back to live" closes it; the session never noticed.
-  // Prior art: iTerm2's tmux integration keeps the history in the app.
-  // `over`: asked over a program that took the mouse, or one on a full screen without it (a tmux of the
-  // person's own, either way); not there, its wheel turns or it gets arrow keys.
-  type Over = 'mouse' | 'keys' | null;
-  let layer = $state<{ lines: string[] | null; newer: boolean; size: number; cell: number; over: Over } | null>(null);
-  let layerEl: HTMLDivElement | undefined = $state();
-  // Scrolled while the history was on its way: where to open it.
-  // Scrolled while the history was on its way, or arrived and not yet placed: where to open it.
-  let layerPx = 0;
-  // Placed at layerPx: from then on the finger moves the box itself.
-  let layerPlaced = false;
-  // Positioned and shown: from then on the bottom closes it.
-  let layerSettled = false;
-  let layerTimer: ReturnType<typeof setTimeout> | null = null;
-  // The server said a program is on tmux's alternate screen (less, man): scrolled as before until the scrolling stops.
-  let altUntil = 0;
-  const ALT_KEEP_MS = 1000;
-  const HISTORY_WAIT_MS = 8000;
-  const CHUNK = 200;
-  const cellPx = () => (term?.element ? term.element.clientHeight / term.rows : 16);
-  const layerChunks = $derived(layer?.lines ? Array.from({ length: Math.ceil(layer.lines.length / CHUNK) }, (_, i) => layer!.lines!.slice(i * CHUNK, (i + 1) * CHUNK)) : []);
+  // ---- scrolling, the history layer and the fingers (lib/termscroll.ts, termlayer.svelte.ts, termtouch.ts)
 
-  function openLayer(lines: number, over: Over = null) {
-    if (!onhistory) return;
-    layer = { lines: null, newer: false, size: term?.options.fontSize ?? prefs.fontSize, cell: cellPx(), over };
-    layerPx = lines * cellPx();
-    layerSettled = false;
-    layerPlaced = false;
-    onhistory(over === 'mouse');
-    layerTimer = setTimeout(() => {
-      if (layer && !layer.lines) {
-        closeLayer();
-        toast(t('term.historyFailed'), 'error');
-      }
-    }, HISTORY_WAIT_MS);
-  }
-
-  export function closeLayer() {
-    if (layerTimer) clearTimeout(layerTimer);
-    layerTimer = null;
-    if (!layer) return;
-    layer = null;
-    layerPx = 0;
-    layerSettled = false;
-    layerPlaced = false;
-    glide++;
-  }
-
-  /** The session's answer to onhistory(). */
-  export function showHistory(answer: { data: string; alt?: boolean; failed?: boolean }) {
-    // Asked for no longer (typed meanwhile, or closed).
-    if (!layer || layer.lines) return;
-    const px = layerPx;
-    const over = layer.over;
-    if (answer.alt) {
-      closeLayer();
-      altUntil = performance.now() + ALT_KEEP_MS;
-      const n = Math.round(px / cellPx());
-      // What the finger moved meanwhile: the program's wheel or keys, or tmux's history as before.
-      if (n) void (over === 'mouse' ? turnProgramWheel(n) : over === 'keys' ? arrows(n) : onscrollback?.(n));
-      return;
-    }
-    if (answer.failed) {
-      closeLayer();
-      return void toast(t('term.historyFailed'), 'error');
-    }
-    if (layerTimer) clearTimeout(layerTimer);
-    layerTimer = null;
-    const lines = ansiLines(answer.data.replace(/\r/g, ''));
-    // The empty rows under the last line (a screen not yet full) are not history.
-    while (lines.length && !lines.at(-1)) lines.pop();
-    layer = { ...layer, lines, newer: false };
-    requestAnimationFrame(() => {
-      const box = layerEl;
-      if (!box || !layer) return;
-      const max = box.scrollHeight - box.clientHeight;
-      // Nothing above the screen: nothing to scroll.
-      if (max <= 1) return closeLayer();
-      // Where the finger is by now: it may have moved on since the history came (lost, it lay lower).
-      box.scrollTop = Math.max(0, max - layerPx);
-      layerPlaced = true;
-      requestAnimationFrame(() => (layerSettled = true));
-    });
-  }
-
-  // The part of the box in sight while the rows are kept (the keyboard up): the
-  // box scrolls, and a layer at its top lay above the screen with the live
-  // terminal in sight under it (seen on the Android emulator, 2.19.0).
-  let layerView = $state<{ top: number; height: number } | null>(null);
-  $effect(() => {
-    const w = wrapEl;
-    if (!layer || !w) return void (layerView = null);
-    const kept = keptHeight !== null;
-    const place = () => (layerView = kept ? { top: w.scrollTop, height: w.clientHeight } : null);
-    place();
-    if (!kept) return;
-    const ro = new ResizeObserver(place);
-    ro.observe(w);
-    w.addEventListener('scroll', place, { passive: true });
-    return () => {
-      ro.disconnect();
-      w.removeEventListener('scroll', place);
-    };
-  });
-
-  /** Back `px` pixels in the history (forward when negative). */
-  function moveLayer(px: number) {
-    if (!layerEl) return;
-    layerEl.scrollTop -= px;
-    atBottom();
-  }
-
-  // A key while the history is open (on a computer, after selecting in it): back to the live screen, where typing goes.
-  $effect(() => {
-    if (!layer?.lines) return;
-    const key = (e: KeyboardEvent) => {
-      if (term?.element?.contains(document.activeElement) || e.ctrlKey || e.metaKey || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
-      closeLayer();
-      term?.focus();
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  });
-  const inLayer = (e: Event) => !!(e.target as Element | null)?.closest?.('.backlog');
-
-  function atBottom() {
-    const box = layerEl;
-    if (layerSettled && box && box.scrollTop + box.clientHeight >= box.scrollHeight - 1) closeLayer();
-  }
-
-  let frameY: number | null = null;
-  // Also in a plain shell: xterm scrolls its own history on a wheel, but not
-  // on a finger (one finger did nothing there; only two did, since 1.5.1).
-  function wheelFromTouch(e: TouchEvent): boolean {
-    if (!term?.element || e.touches.length !== 1) return false;
-    const y = e.touches[0]!.clientY;
-    const now = performance.now();
-    track = [...track.filter((p) => now - p.t < 100), { y, t: now }];
-    // Once a frame, with where the finger is by then; not after a key typed meanwhile (glide counts
-    // those): a frame still to come scrolled after the text, back into tmux's copy mode (AUDIT2 TERM-15).
-    if (frameY === null) {
-      const id = glide;
-      requestAnimationFrame(() => {
-        if (id === glide) turnWheel(frameY!, fingerSpeed(track));
-        frameY = null;
-      });
-    }
-    frameY = y;
-    return true;
-  }
-  /** After a flick: on at the finger's speed, slowing down, until it stops. */
-  function startGlide() {
-    const first = track[0];
-    const last = track[track.length - 1];
-    track = [];
-    if (!first || !last || last.t - first.t < 10) return;
-    let v = (last.y - first.y) / (last.t - first.t);
-    if (Math.abs(v) < 0.3) return;
-    let y = wheelY;
-    let at = performance.now();
-    const id = ++glide;
-    const step = (now: number) => {
-      if (id !== glide) return;
-      y += v * (now - at);
-      at = now;
-      v *= 0.94;
-      turnWheel(y, v);
-      if (Math.abs(v) > 0.05) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }
-  function touchMove(e: TouchEvent) {
-    noteTouch(e, el ?? null);
-    // The history layer scrolls itself (the device's own scrolling and selection).
-    if (inLayer(e)) return;
-    // Held: the finger drags the selection's other end.
-    if (e.touches.length === 1 && selection.dragTo(e.touches[0]!.clientX, e.touches[0]!.clientY)) {
-      e.preventDefault();
-      return;
-    }
-    if (selection.holding && e.touches.length === 1 && swipe && Math.hypot(e.touches[0]!.clientX - swipe.x, e.touches[0]!.clientY - swipe.y) > 8) selection.cancelHold();
-    if (wheelFromTouch(e)) {
-      e.preventDefault();
-      return;
-    }
-    if (!pinch || e.touches.length !== 2 || !term) return;
-    e.preventDefault();
-    if (!pinch.mode) {
-      if (Math.abs(dist(e) - pinch.dist) > 24) pinch.mode = 'zoom';
-      else if (Math.abs(midY(e) - pinch.y) > 12) pinch.mode = 'scroll';
-      else return;
-    }
-    if (pinch.mode === 'scroll') {
-      const cell = term.element ? term.element.clientHeight / term.rows : 16;
-      const lines = Math.trunc((midY(e) - pinch.y) / cell);
-      // Fingers down: back in history.
-      if (lines !== pinch.lines) scrollBack(lines - pinch.lines);
-      pinch.lines = lines;
-      return;
-    }
-    const size = Math.round(Math.max(8, Math.min(32, (pinch.size * dist(e)) / pinch.dist)));
-    if (size !== term.options.fontSize) {
-      term.options.fontSize = size;
-      refit(true);
-    }
-  }
-  function touchEnd(e: TouchEvent) {
-    noteTouch(e, el ?? null);
-    // The history layer scrolls itself (the device's own scrolling and selection).
-    if (inLayer(e)) return;
-    selection.cancelHold();
-    if (selection.selecting) {
-      // The selection stays, with its buttons, until one is used or the
-      // terminal is tapped. No click after it (xterm would clear it).
-      e.preventDefault();
-      swipe = null;
-      selection.release();
-      return;
-    }
-    if (pinch && term) {
-      prefs.fontSize = term.options.fontSize ?? prefs.fontSize;
+  const layer: HistoryLayer = new HistoryLayer({ term: () => term, fontSize: () => prefs.fontSize, onclosed: () => scroll.stop() });
+  const scroll: TermScroll = new TermScroll({ term: () => term, send: oninput, onscrollback: () => onscrollback, onhistory: () => onhistory, arrowScroll: () => arrowScroll }, layer);
+  export const closeLayer = () => layer.close();
+  export const showHistory = (answer: HistoryAnswer) => scroll.showHistory(answer);
+  const fingers = new TermTouch({
+    term: () => term,
+    scroll,
+    selection,
+    fontSize: () => prefs.fontSize,
+    sized: () => refit(true),
+    keepSize: (size) => {
+      prefs.fontSize = size;
       savePrefs();
-      pinch = null;
-      return;
-    }
-    if (term && e.changedTouches.length === 1) startGlide();
-    if (!swipe || e.changedTouches.length !== 1) return;
-    const dx = e.changedTouches[0]!.clientX - swipe.x;
-    const dy = e.changedTouches[0]!.clientY - swipe.y;
-    const fast = performance.now() - swipe.at < 500;
-    swipe = null;
-    if (fast && Math.abs(dx) > 90 && Math.abs(dy) < 40) onswipe?.(dx < 0 ? 1 : -1);
-  }
+    },
+    swiped: (step) => onswipe?.(step),
+  });
+  /** Noted for a problem report's input recording, then done. */
+  const noted = (then: (e: TouchEvent) => void) => (e: TouchEvent) => {
+    noteTouch(e, el ?? null);
+    then(e);
+  };
+  const touches = { start: noted((e) => fingers.start(e)), move: noted((e) => fingers.move(e)), end: noted((e) => fingers.end(e)) };
 </script>
 
 {#if searching}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Esc closes the search from any of its controls, its buttons too) -->
-  <form class="tsearch" role="search" onsubmit={(e) => (e.preventDefault(), find(1))} onkeydown={(e) => e.key === 'Escape' && closeSearch()} data-testid="term-search">
-    <input
-      bind:this={searchEl}
-      bind:value={query}
-      oninput={() => find(1)}
-      onkeydown={(e) => {
-        // Shift+Enter goes to the previous match (Enter: the next).
-        if (e.key === 'Enter' && e.shiftKey) {
-          e.preventDefault();
-          find(-1);
-        }
-      }}
-      placeholder={t('term.searchHint')}
-      aria-label={t('term.search')}
-      autocapitalize="none"
-      spellcheck="false"
-      data-testid="term-search-input"
-    />
-    <span class="dim small count" aria-live="polite">{found ? (found.of ? t('term.searchCount', { at: found.at, of: found.of }) : t('term.searchNone')) : ''}</span>
-    <button type="button" class="icon-btn" class:on={matchCase} aria-pressed={matchCase} aria-label={t('ws.caseSensitive')} title={t('ws.caseSensitive')} onclick={() => ((matchCase = !matchCase), find(1))}>Aa</button>
-    <button type="button" class="icon-btn" aria-label={t('term.searchPrev')} title={t('term.searchPrev')} onclick={() => find(-1)}><Icon name="arrow-up" size={16} /></button>
-    <button type="button" class="icon-btn" aria-label={t('term.searchNext')} title={t('term.searchNext')} onclick={() => find(1)} data-testid="term-search-next"><Icon name="arrow-down" size={16} /></button>
-    <button type="button" class="icon-btn" aria-label={t('common.close')} title={t('common.close')} onclick={closeSearch}><Icon name="close" size={16} /></button>
-  </form>
+  <TermSearch bind:this={searchBar} bind:matchCase {found} onfind={find} onclose={closeSearch} />
 {/if}
 
-<div class="term-wrap" class:other={!owner} class:kept={keptHeight !== null} data-main bind:this={wrapEl} use:touch={{ start: touchStart, move: touchMove, end: touchEnd }} oncontextmenucapture={holdMenu}>
+<div class="term-wrap" class:other={!owner} class:kept={keptHeight !== null} data-main bind:this={wrapEl} use:touch={touches} oncontextmenucapture={holdMenu}>
   {#if selection.picked && !nativeMenu}
     <!-- Held on the text: what to do with the selection (in the app, Android's own menu). -->
     <div class="pickbar" role="toolbar" aria-label={t('term.selection')} data-testid="term-pickbar">
@@ -1411,35 +872,8 @@
   {/if}
   <TermPick pick={selection} />
   <div class="term" class:own-history={!!onscrollback} bind:this={el} style:min-height={keptHeight !== null ? `${keptHeight - 8}px` : null} data-testid="terminal" data-private></div>
-  {#if layer?.lines}
-    <!-- Over the part of the terminal in sight: with the keyboard up the box holds more rows and is scrolled to the cursor. -->
-    <div class="layer" style:top={layerView ? `${layerView.top}px` : null} style:height={layerView ? `${layerView.height}px` : null} style:bottom={layerView ? 'auto' : null}>
-    <!-- The history layer: the session's lines, scrolled by the device itself (ansiLines escapes the text first).
-         Focusable: a box that scrolls must be reachable by the keyboard too (axe scrollable-region-focusable). -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div
-      class="backlog"
-      bind:this={layerEl}
-      onscroll={atBottom}
-      role="log"
-      aria-label={t('term.history')}
-      tabindex="0"
-      style:font-size="{layer.size}px"
-      style:line-height="{layer.cell}px"
-      data-testid="term-history"
-      data-private
-    >
-      {#each layerChunks as chunk, i (i)}
-        <div class="chunk" style:contain-intrinsic-size="auto {chunk.length * layer.cell}px">
-          {#each chunk as line, j (j)}
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -- ansiLines escapes the text first -->
-            <div class="line">{@html line || ' '}</div>
-          {/each}
-        </div>
-      {/each}
-    </div>
-    <button class="btn small live" class:newer={layer.newer} onclick={() => (closeLayer(), term?.focus())} data-testid="term-history-live"><Icon name="arrow-down" size={16} /> {t('term.backToLive')}</button>
-    </div>
+  {#if layer.now?.lines}
+    <TermHistory {layer} wrap={wrapEl} kept={keptHeight !== null} typing={() => !!term?.element?.contains(document.activeElement)} onlive={() => (layer.close(), term?.focus())} />
   {/if}
 </div>
 
@@ -1447,104 +881,16 @@
      typing, on a computer (report 854cb3) and on a phone too (report 19a340, the user chose the
      room kept), there while the keyboard is up; with it down, only when there is something in it (keepRow). -->
 {#if suggestions.length || aiLine !== null || keepRow}
-  <!-- In the terminal's own font size, as tall as the text box: larger and brighter than the
-       terminal, the row took much of its room (report c02b7a). -->
-  <div use:scrollCue class="suggest" class:idle={!suggestions.length && aiLine === null} role="listbox" aria-label={t('term.suggestions')} data-testid="suggestions" style:--chip-font="{prefs.fontSize}px" style:--chip-h="{composeOne}px">
-    {#if aiLine !== null}
-      <button class="chip-btn ai" role="option" aria-selected="false" onpointerdown={(e) => e.preventDefault()} onclick={() => onai?.(aiLine ?? '')}
-        ><Icon name="sparkle" size={14} /> {t('ai.askChip')}</button
-      >
-    {/if}
-    {#each suggestions as s (s.kind + s.label + s.insert)}
-      <button
-        class="chip-btn {s.kind}"
-        role="option"
-        aria-selected="false"
-        title={s.kind === 'history' && onforget ? t('term.historyChip', { command: s.label }) : (s.description ?? s.label)}
-        data-testid={s.kind === 'history' ? 'history-chip' : undefined}
-        onpointerdown={(e) => (e.preventDefault(), chipDown(s))}
-        onpointerup={chipUp}
-        onpointerleave={chipUp}
-        oncontextmenu={(e) => {
-          if (s.kind !== 'history' || !onforget) return;
-          e.preventDefault();
-          chipUp();
-          forget(s);
-        }}
-        onclick={() => pick(s)}>{s.label}</button
-      >
-    {/each}
-  </div>
+  <TermSuggest {suggestions} {aiLine} font={prefs.fontSize} height={composeOne} onpick={pick} onforget={onforget ? forget : null} onai={() => onai?.(aiLine ?? '')} />
 {/if}
 
 {#if prefs.compose && !composeFolded}
-  <form
-    class="compose"
-    style:--compose-font="{prefs.fontSize}px"
-    style:--compose-line="{composeLine}px"
-    style:--compose-one="{composeOne}px"
-    onsubmit={(e) => {
-      e.preventDefault();
-      // The click after a hold: already on the line.
-      if (held) return void (held = false);
-      sendCompose(true);
-    }}
-  >
-    <textarea
-      bind:this={composeEl}
-      bind:value={composeText}
-      rows="1"
-      enterkeyhint="send"
-      autocapitalize="off"
-      placeholder={t('term.composePlaceholder')}
-      aria-label={t('term.composePlaceholder')}
-      data-testid="compose"
-      oninput={() => (autoGrow(), scheduleComplete())}
-      onkeydown={composeKey}
-      onbeforeinput={composeBeforeInput}
-    ></textarea>
-    <button
-      class="send"
-      title={t('term.composeSendHold')}
-      aria-label={t('term.composeSend')}
-      data-testid="compose-send"
-      onpointerdown={sendDown}
-      onpointerup={sendUp}
-      onpointerleave={sendUp}
-      oncontextmenu={(e) => e.preventDefault()}><Icon name="send" size={18} /></button
-    >
-  </form>
+  <TermCompose bind:this={composeBox} bind:text={composeText} font={prefs.fontSize} line={composeLine} one={composeOne} onenter={enterPressed} onsend={sendCompose} oninput={scheduleComplete} />
 {/if}
 
 <!-- For a finger: not on a computer with its own keyboard. -->
 {#if keyBars.show}
-<!-- Volume up pressed: what the next key does, in a line above the bar (the
-     key itself said only "Vol+"). -->
-{#if fn}<p class="fnhint" data-testid="volume-up-hint">{#each t('term.volumeUpShort').split(' | ') as part (part)}<span>{part}</span> {/each}</p>{/if}
-<div use:scrollCue class="keybar" role="toolbar" aria-label={t('term.keys')}>
-  <!-- Volume up was pressed: says so until the next key (or a tap here). -->
-  {#if composeFolded}<button class="key" title={t('term.composeShow')} aria-label={t('term.composeShow')} onpointerdown={(e) => e.preventDefault()} onclick={unfoldCompose} data-testid="compose-unfold"><Icon name="edit" size={16} /></button>{/if}
-  {#if fn}<button class="key on" aria-pressed="true" title={t('term.volumeUpHint')} onpointerdown={(e) => e.preventDefault()} onclick={() => ((fn = false), term?.focus())} data-testid="volume-up-key">{t('term.volumeUp')}</button>{/if}
-  {#each bar as k, i (i)}
-    <button
-      class="key"
-      class:on={(k.mod === 'ctrl' && ctrl) || (k.mod === 'alt' && alt)}
-      onpointerdown={(e) => {
-        // Keep the focus (and the soft keyboard) on the terminal. The key
-        // itself acts on click: a swipe to scroll the bar is no click.
-        e.preventDefault();
-        holdKey(k);
-      }}
-      onpointerup={letGo}
-      onpointercancel={() => (letGo(), (hold = null))}
-      onpointerleave={letGo}
-      oncontextmenu={(e) => k.repeat && e.preventDefault()}
-      aria-label={k.icon ? k.label : undefined}
-      title={k.icon ? k.label : undefined}
-      onclick={() => pressBar(k)}>{#if k.icon}{k.prefix ?? ''}<Icon name={k.icon} size={16} />{:else}{k.label}{/if}</button
-    >
-  {/each}
-</div>
+<TermKeys {bar} bind:ctrl bind:alt bind:fn {typedKey} onsend={oninput} onpressed={keyPressed} onfocus={() => term?.focus()} onunfold={composeFolded ? unfoldCompose : null} />
 {/if}
 
 <style>
@@ -1598,212 +944,6 @@
     box-sizing: content-box;
     height: calc(100% - 8px);
     padding: 4px;
-  }
-  /* The history layer: over the terminal, the same letters and rows, scrolled by the device. */
-  .layer {
-    position: absolute;
-    inset: 0;
-    z-index: 4;
-  }
-  .backlog {
-    position: absolute;
-    inset: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    touch-action: pan-y;
-    padding: 4px;
-    background: var(--bg-sunken);
-    color: var(--text);
-    font-family: var(--mono);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    user-select: text;
-    -webkit-user-select: text;
-  }
-  .backlog .chunk {
-    content-visibility: auto;
-  }
-  .backlog .line {
-    min-height: 1lh;
-  }
-  .live {
-    position: absolute;
-    right: 12px;
-    bottom: 12px;
-    /* Its own width, not a phone's full-width button. */
-    width: auto;
-    max-width: calc(100% - 24px);
-    z-index: 5;
-    box-shadow: var(--shadow);
-  }
-  /* Output came since the history was fetched. */
-  .live.newer {
-    border-color: var(--accent);
-  }
-  /* Wraps between its parts, never past the screen's edge (UIA-12: one
-     line ran off the right side, its last parts unreadable). */
-  .fnhint {
-    margin: 0;
-    padding: 3px 8px;
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: 0.5em;
-    background: var(--bg-raised);
-    border-top: 1px solid var(--border);
-    color: var(--text-dim);
-    font: 0.75rem var(--mono);
-  }
-  /* A pair ("1-9: F1-F9") is not broken over two lines. */
-  .fnhint span {
-    white-space: nowrap;
-  }
-  /* The separator ends a line, never starts the next one. */
-  .fnhint span:not(:last-child)::after {
-    content: ' |';
-  }
-  .suggest {
-    display: flex;
-    gap: 6px;
-    padding: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    background: var(--bg-raised);
-    border-top: 1px solid var(--border);
-  }
-  /* Nothing to offer: the same height, so the terminal keeps its rows. */
-  .suggest.idle {
-    min-height: calc(var(--chip-h, 36px) + 8px + 1px);
-    /* Empty: part of the terminal, not a white band under it. */
-    background: var(--bg-sunken);
-    border-top-color: transparent;
-  }
-  .chip-btn {
-    flex: none;
-    max-width: 70vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    box-sizing: border-box;
-    padding: 0 10px;
-    height: var(--chip-h, 36px);
-    border-radius: 5px;
-    border: 1px solid var(--border);
-    background: var(--bg-sunken);
-    color: var(--text-dim);
-    font: var(--chip-font, 0.85rem) var(--mono);
-    cursor: pointer;
-    touch-action: manipulation;
-  }
-  @media (hover: hover) {
-    .chip-btn:hover {
-      color: var(--text);
-    }
-  }
-  .chip-btn.history,
-  .chip-btn.snippet {
-    border-color: color-mix(in srgb, var(--accent) 25%, var(--border));
-  }
-  .chip-btn.option {
-    color: var(--text-dim);
-  }
-  .chip-btn.ai {
-    background: var(--accent);
-    color: var(--accent-text);
-    border-color: var(--accent);
-    font-family: var(--font);
-    font-weight: 600;
-  }
-  /* The send button grows with the box beside it: one line, both as tall
-     as a key (36 px at least); more lines, both taller. */
-  .compose {
-    display: flex;
-    align-items: stretch;
-    gap: 4px;
-    padding: 4px;
-    border-top: 1px solid var(--border);
-    background: var(--bg-raised);
-  }
-  /* One line in the terminal's font size, as tall as the button beside it
-     (line + 2x6 + 2x1, 36 px at least); more lines grow the box from script
-     (autoGrow), because field-sizing is not supported everywhere (Firefox
-     on Android). */
-  .compose textarea::placeholder {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .compose textarea {
-    flex: 1;
-    box-sizing: border-box;
-    height: var(--compose-one, 30px);
-    min-height: var(--compose-one, 30px);
-    max-height: 30dvh;
-    resize: none;
-    overflow-y: hidden;
-    font: var(--compose-font, 14px) / var(--compose-line, 20px) var(--mono);
-    padding: 4px 8px;
-  }
-  .send {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    min-height: var(--compose-one, 30px);
-    border-radius: 8px;
-    border: 1px solid var(--accent);
-    background: var(--accent);
-    color: var(--accent-text);
-    font-size: 1.1rem;
-    cursor: pointer;
-  }
-  .keybar {
-    display: flex;
-    gap: 4px;
-    padding: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    border-top: 1px solid var(--border);
-    background: var(--bg-raised);
-  }
-  /* As high as the text box (28 px) and only as wide as their label: the
-     row took a lot of room on a narrow screen (asked 2026-10-07). */
-  .key {
-    flex: 0 0 auto;
-    min-width: 32px;
-    height: 28px;
-    padding: 0 6px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--bg-sunken);
-    color: var(--text);
-    font: 600 0.8rem var(--mono);
-    cursor: pointer;
-    touch-action: manipulation;
-  }
-  .key.on {
-    background: var(--accent);
-    color: var(--accent-text);
-    border-color: var(--accent);
-  }
-  .tsearch {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 6px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-raised);
-  }
-  .tsearch input {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-  }
-  .tsearch .count {
-    white-space: nowrap;
-  }
-  .tsearch .on {
-    color: var(--accent);
   }
   /* In Burrow's tmux the history is tmux's, shown in the history layer with its own scroll bar:
      xterm's scroll bar (what came before tmux) stood beside it, a second one (report 9360fc). */

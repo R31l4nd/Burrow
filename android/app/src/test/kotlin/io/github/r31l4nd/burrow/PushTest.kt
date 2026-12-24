@@ -40,6 +40,14 @@ class PushTest {
         assertTrue(n.high)
     }
 
+    /** Taken away by the tag it was shown with: Burrow's word (topic and page), and a session's id. */
+    @Test
+    fun aNotificationIsTakenAwayByTheTagItHad() {
+        val shown = Push.notice(JSONObject("""{"topic":"sessions","page":"/term/abc_-1","title":"web"}""")).tag
+        assertEquals(shown, Push.tag(JSONObject("""{"topic":"sessions","page":"/term/abc_-1"}""")))
+        assertEquals(shown, Push.sessionTag("abc_-1"))
+    }
+
     /** A page that is not Burrow's own (another site, a scheme) opens Burrow's start instead. */
     @Test
     fun aTapOpensOnlyBurrowsOwnPages() {

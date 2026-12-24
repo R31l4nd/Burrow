@@ -1034,6 +1034,10 @@ sizes of workspace-sizes.spec.ts.
 | report b5e092 | Release notes as Dozzle writes them showed "&nbsp;" and "<samp>" as text and put the items of a list in a list beside them | `web/src/lib/markdown.test.ts :: release notes as Dozzle writes them (changelogithub): spaces not shown as &nbsp;, <samp> as code, a list in a list (report b5e092)` |
 | report b0f45a | The analysis' "Deeper analysis with Claude" did not say what it does: which model, with which key, what it costs, and the cost said for it was worked out with the other model's prices | `server/test/unit/ai-providers.test.ts :: streams from the configured one, or from Claude for a deeper look; a key is needed for Claude` |
 | report 92c7e3 | A container's page could not check its image for an update: only a whole stack's page or every host at once | `e2e/tests/workspace-stacks.spec.ts :: edit a compose file, review the diff, deploy; an outdated image updated automatically` |
+| 2026-12-24 conversation | A terminal's notification came for what had been read already: the program rang a minute after its answer, the session left by then | `server/test/integration/calls.test.ts :: a bell about it is no call; left without reading it (the person away) it is` |
+| 2026-12-24 conversation | A tunnel to a router's page on port 80 jumped to https without the phone's port and did not load | `e2e/tests/workspace-tunnels.spec.ts :: tunnels on a computer: saved, a phone port taken said by name, changed, the ssh line copied, removed` |
+| 2026-12-24 conversation | The app took more battery: staying connected at home woke the phone every 45 s, day and night, and it asked Burrow twice an hour for the same besides | `server/test/unit/widget.test.ts :: says it is there as often as the app asks, within reason: each time wakes the phone` |
+| 2026-12-24 conversation | A stopped tunnel stayed connected to its host, the app saying it was closed (Stop is handled where Android refuses the network); one nobody used never ended | `android/app/src/androidTest/kotlin/io/github/r31l4nd/burrow/DirectRouteTest.kt :: d4_savedTunnel` |
 
 ## Retired
 

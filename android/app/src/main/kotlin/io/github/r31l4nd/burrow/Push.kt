@@ -34,6 +34,8 @@ class BurrowPushService : PushService() {
         val m = Push.message(message.decrypted, message.content) ?: return
         // The widget's numbers (2.11.0): kept and drawn, never a notification.
         m.optJSONObject("widget")?.let { return Widget.pushed(this, it) }
+        // What a notification was about has been seen elsewhere: it goes (3.3.0).
+        m.optJSONObject("close")?.let { return Push.close(this, Push.tag(it)) }
         Push.show(this, m)
     }
 
@@ -69,9 +71,17 @@ object Push {
      */
     class Notice(val page: String, val tag: String, val title: String, val body: String, val high: Boolean, val channel: String)
 
+    fun tag(m: JSONObject): String = "${m.optString("topic")}:${m.optString("page")}"
+
+    /** The tag of a session that called. */
+    fun sessionTag(id: String): String = "sessions:/term/$id"
+
+    /** A notification of Burrow's taken away again: what it was about has been seen. */
+    fun close(context: Context, tag: String) = context.getSystemService(NotificationManager::class.java).cancel(tag, 1)
+
     fun notice(m: JSONObject): Notice = Notice(
         page = DeepLinks.pageForPath(m.optString("page", "/")) ?: "#/",
-        tag = "${m.optString("topic")}:${m.optString("page")}",
+        tag = tag(m),
         title = m.optString("title", "Burrow"),
         body = m.optString("body"),
         high = m.optInt("priority", 3) >= 4,

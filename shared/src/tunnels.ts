@@ -32,6 +32,10 @@ export interface Tunnel {
   https: boolean;
 }
 
+/** Ports that speak https as a rule: the standard one, its usual stand-in, Synology's, Proxmox's and Portainer's. */
+const HTTPS_PORTS = new Set([443, 5001, 8006, 8443, 9443, 10443]);
+export const opensWithHttps = (targetPort: number): boolean => HTTPS_PORTS.has(targetPort);
+
 /** A free port on the phone for a new tunnel: the target's own when free and allowed, else the next free one from 8000. */
 export function suggestLocalPort(targetPort: number, taken: number[]): number {
   const used = new Set(taken);

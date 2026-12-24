@@ -1,5 +1,5 @@
 // The history layer's lines on the host: Burrow's tmux, or a tmux of the person's own attached in a
-// session (TerminalManager.history). Out of manager.ts (audit 2026-12-15 A10).
+// session (screen.ts sendHistory). Out of manager.ts (audit 2026-12-15 A10).
 import { TMUX } from './tmux.js';
 
 // The history layer (history()): tmux's history-limit, at most this much of it, and the exit code for "a program on the alternate screen".

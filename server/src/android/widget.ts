@@ -96,14 +96,19 @@ export class WidgetPusher {
 
 // Staying connected at home (3.1): the app's service holds one of these open while Burrow answers it
 // directly, and gets the numbers and the sessions waiting when they change, within seconds. Checked
-// every few seconds; a line now and then keeps proxies (nginx: 60 s) from closing it; ended after a
-// while so the phone connects again and its sign-in is checked anew (signed out: ended sooner).
+// every few seconds; a line now and then keeps proxies (nginx: 60 s) from closing it, as often as the
+// app asks (3.3: each wakes the phone, so seldom where the proxy lets it); ended after a while so the phone connects again and its sign-in is checked anew (signed out: ended sooner).
 export const LIVE_CHECK_MS = 3000;
-const LIVE_BEAT_MS = 45_000;
+const LIVE_BEAT_S = 45;
+/** Seconds between signs of life, as the app asked (an older one does not): within reason. */
+export const liveBeat = (asked: unknown): number => {
+  const n = typeof asked === 'string' && /^\d{1,4}$/.test(asked) ? Number(asked) : LIVE_BEAT_S;
+  return Math.min(Math.max(n, LIVE_BEAT_S), 600);
+};
 const LIVE_MAX_MS = 30 * 60_000;
 
 /** Server-sent events: the answer as for an ask, sent first and again when it changed; null ends it. */
-function live(reply: FastifyReply, next: () => WidgetSummary | null): void {
+function live(reply: FastifyReply, beat: unknown, next: () => WidgetSummary | null): void {
   reply.hijack();
   const res = reply.raw;
   res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no', 'x-content-type-options': 'nosniff' });
@@ -123,7 +128,7 @@ function live(reply: FastifyReply, next: () => WidgetSummary | null): void {
     res.write(`data: ${JSON.stringify(w)}\n\n`);
   };
   send();
-  timers.push(setInterval(send, LIVE_CHECK_MS), setInterval(() => res.write(': still here\n\n'), LIVE_BEAT_MS), setTimeout(end, LIVE_MAX_MS));
+  timers.push(setInterval(send, LIVE_CHECK_MS), setInterval(() => res.write(': still here\n\n'), liveBeat(beat) * 1000), setTimeout(end, LIVE_MAX_MS));
   res.on('close', end);
   res.on('error', end);
 }
@@ -141,7 +146,7 @@ export function registerWidgetRoutes(app: FastifyInstance, c: Ctx, status: Statu
   app.get('/api/widget/live', { config: { auth: 'user' } }, async (req, reply) => {
     const a = requireAuth(req);
     const held = () => !!c.db.select({ id: sessions.idHash }).from(sessions).where(and(eq(sessions.idHash, a.session.idHash), gt(sessions.expiresAt, c.now()))).get();
-    live(reply, () => (held() ? asked(a.user.id) : null));
+    live(reply, (req.query as { beat?: unknown }).beat, () => (held() ? asked(a.user.id) : null));
   });
 
   // The phone's widget from the background, its sign-in expired (seven days unused): signed with the
@@ -165,7 +170,7 @@ export function registerWidgetRoutes(app: FastifyInstance, c: Ctx, status: Statu
   app.get('/api/widget/device/live', { config: { auth: 'public' } }, async (req, reply) => {
     const { userId, deviceId } = byKey(req.headers['x-burrow-widget']);
     const held = () => !!c.db.select({ key: devices.widgetKey }).from(devices).where(and(eq(devices.id, deviceId), eq(devices.userId, userId))).get()?.key;
-    live(reply, () => (held() ? asked(userId) : null));
+    live(reply, (req.query as { beat?: unknown }).beat, () => (held() ? asked(userId) : null));
   });
 
   // This phone's widget key, from the phone itself (signed in with its device key).

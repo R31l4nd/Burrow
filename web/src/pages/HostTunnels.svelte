@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { suggestLocalPort, type Tunnel } from '@burrow/shared';
+  import { opensWithHttps, suggestLocalPort, type Tunnel } from '@burrow/shared';
   import { effectiveConnection } from '@burrow/shared/effective';
   import Dialog from '../components/Dialog.svelte';
   import Icon from '../components/Icon.svelte';
@@ -86,12 +86,18 @@
     form = x
       ? { name: x.name, targetHost: x.targetHost, targetPort: x.targetPort, localPort: x.localPort, https: x.https }
       : { name: '', targetHost: '127.0.0.1', targetPort: 80, localPort: suggestLocalPort(80, taken), https: false };
+    // One saved otherwise than its port says was set so by hand.
+    httpsByHand = !!x && x.https !== opensWithHttps(x.targetPort);
     saved = JSON.stringify(form);
     editing = x ?? { id: 0, hostId, ...form };
   }
   // A new tunnel's phone port follows its target's, until changed by hand.
   let portByHand = false;
+  // So does https (443): opened as http, such a page did not load, and a router's page on port 80 sent
+  // the browser on to its own https port, which is not the phone's (the user, 2026-12-24).
+  let httpsByHand = false;
   function targetPortChanged() {
+    if (!httpsByHand) form.https = opensWithHttps(form.targetPort);
     if (editing?.id || portByHand) return;
     form.localPort = suggestLocalPort(form.targetPort, (all ?? []).map((y) => y.localPort));
   }
@@ -163,10 +169,12 @@
                 <span class="name">{x.name}</span>
                 {#if s?.state === 'up'}<span class="badge ok" data-testid="tunnel-up">{s.viaWireGuard ? t('tunnels.upWg') : t('tunnels.up')}</span>
                 {:else if s?.state === 'starting' || busy === x.id}<span class="badge">{t('tunnels.starting')}</span>
-                {:else if s?.state === 'failed'}<span class="badge bad">{t('tunnels.closed')}</span>{/if}
+                {:else if s?.state === 'failed'}<span class="badge bad">{t('tunnels.closed')}</span>
+                {:else if s?.state === 'idle'}<span class="badge">{t('tunnels.closed')}</span>{/if}
               </span>
               <span class="sub mono">{x.targetHost}:{x.targetPort} -> 127.0.0.1:{x.localPort}{x.https ? ' (https)' : ''}</span>
-              {#if s?.state === 'failed' && s.message}<span class="sub bad-text" data-testid="tunnel-why">{s.message}</span>{/if}
+              {#if s?.state === 'failed' && s.message}<span class="sub bad-text" data-testid="tunnel-why">{s.message}</span>
+              {:else if s?.state === 'idle' && s.message}<span class="sub" data-testid="tunnel-idle">{s.message}</span>{/if}
             </span>
             <div class="acts">
               {#if android && direct}
@@ -198,7 +206,8 @@
     </div>
     <p class="dim small">{t('tunnels.targetHelp', { host: host?.name ?? '' })}</p>
     <label class="field"><span>{t('tunnels.localPort')}</span><input type="number" min="1024" max="65535" bind:value={form.localPort} oninput={() => (portByHand = true)} data-testid="tunnel-local-port" /></label>
-    <label class="check"><input type="checkbox" bind:checked={form.https} data-testid="tunnel-https" /> {t('tunnels.https')}</label>
+    <label class="check"><input type="checkbox" bind:checked={form.https} onchange={() => (httpsByHand = true)} data-testid="tunnel-https" /> {t('tunnels.https')}</label>
+    <p class="dim small">{t('tunnels.httpsHelp')}</p>
   </form>
   {#snippet actions()}
     <button class="btn" onclick={() => ((editing = null), (portByHand = false))}>{t('common.cancel')}</button>
@@ -207,16 +216,16 @@
 </Dialog>
 
 <style>
+  /* The name beside the buttons; where it goes and why it closed over the row's whole width under
+     them: beside them a phone left those a narrow strip, cut off after two lines. */
   .list-item {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px;
+    gap: 2px 8px;
   }
   .main {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
+    display: contents;
   }
   /* Name and state wrap beside the buttons on a small phone, not cut off by them. */
   .title {
@@ -232,11 +241,16 @@
   .sub {
     overflow-wrap: anywhere;
   }
+  .main .sub {
+    grid-column: 1 / -1;
+    display: block;
+    overflow: visible;
+  }
   .bad-text {
     color: var(--danger);
   }
   .acts {
-    flex: none;
+    grid-area: 1 / 2;
     display: flex;
     align-items: center;
     gap: 2px;

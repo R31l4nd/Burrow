@@ -53,7 +53,7 @@ export function addPushDevice(ctx: Ctx, userId: number, input: PushDeviceInput):
   if (own.length >= MAX_PUSH_DEVICES && !own.some((r) => r.endpoint === input.endpoint)) {
     throw new HttpError(409, 'too_many_devices', `At most ${MAX_PUSH_DEVICES} devices get notifications; remove one first.`);
   }
-  const values = { userId, kind: input.kind, label: input.label, endpoint: input.endpoint, p256dh: input.p256dh, auth: input.auth, lang: input.lang };
+  const values = { userId, kind: input.kind, label: input.label, endpoint: input.endpoint, p256dh: input.p256dh, auth: input.auth, lang: input.lang, closes: input.closes };
   // Only one's own row is updated: a push address another person turned on stays theirs. It moved
   // to whoever sent it, and its owner silently got no alerts any more (A3-SRV-10).
   const r = ctx.db
@@ -162,6 +162,19 @@ export async function sendWidgetData(ctx: Ctx, userId: number, data: unknown, f:
     .all()
     .filter((r) => r.userId === userId && r.widget);
   return sendTo(ctx, rows, () => JSON.stringify({ widget: data }), 'low', f);
+}
+
+/**
+ * A notification taken away again on one person's devices that can (3.3): what it was about has been
+ * seen. Not in browsers: their push services ask that each message shows something.
+ */
+export async function sendClose(ctx: Ctx, userId: number, n: Pick<Notice, 'topic' | 'page'>, f: FetchFn = fetch): Promise<{ total: number; ok: number; errors: string[] }> {
+  const rows = ctx.db
+    .select()
+    .from(pushSubscriptions)
+    .all()
+    .filter((r) => r.userId === userId && r.closes);
+  return sendTo(ctx, rows, () => JSON.stringify({ close: { topic: n.topic, page: n.page } }), 'normal', f);
 }
 
 /** A device of this person asks for the widget's data by push, or no longer. */

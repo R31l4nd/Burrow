@@ -6,11 +6,28 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-24
+
+### Changed
+
+- Sessions that call you: a terminal's bell about what you already read is no longer a call. Leave a session, and Burrow remembers what its screen showed; a bell while it still shows the same sends no notification (Claude Code rings about a minute after its answer). Something new on the screen, or a notification with words, still calls.
+- Sessions that call you: the notification goes from your phone once you look at the session, on whatever device (with the app of this version), and when the session ends.
+- Tunnels: a tunnel to port 443 (or another usual https port) opens with https by itself, and the form says what to do when a page jumps to https without the phone's port, as many routers do on port 80.
+- Android app, battery: a tunnel nothing used for half an hour ends by itself and says so. Staying connected at home wakes the phone every 200 seconds instead of every 45 (still 45 where a reverse proxy closes a connection quiet for longer; the app finds out by itself), and the app no longer asks Burrow for what came over that connection already.
+
 ### Fixed
 
+- Android app: Stop on a tunnel, in the notification or on the page, left its SSH connection to the host open while the app said it was closed; leaving the direct route's screen did the same with its sessions and forwards. Now the connection ends.
+- Android app: away from home a tunnel through the app's WireGuard stopped working a minute after you switched to the browser, because WireGuard went down. It stays up while such a tunnel is open.
+- Android app: a tunnel, or a direct session kept open in the background, never sent the sign of life that notices a lost connection. It does now, every five minutes.
 - Terminal: a phone's keyboard correcting a word right after keys that came quickly one after the other could take back a character too many or too few. Burrow followed those keys in its input field by a timer after each, and lost track when the next key came first.
+- Terminal: a session closed right after it was opened, while its tmux on the host was still starting, could be refused ("did not end") or run on there unseen. Burrow now waits for it to be there and ends it.
 - Direct route page: where a saved tunnel goes is said whole (the phone's port was cut off behind a long host name), its Stop looks as on the host's Tunnels page, and a host's icon keeps its size beside a long name.
 - A removed container's log lights Containers in the menu, not Hosts. In a stack's update history on a narrow phone, "manual" or "automatic" on a line of its own starts under the date, no longer left of the text.
+
+### Verified
+
+- The gate, the Android app's test on an emulator (with the update from the release before), and a fresh install. The terminal's code was split into smaller parts without a change in what it does: the terminal tests on a computer, a phone's size, Firefox and WebKit ran on it apart from the gate. Tunnels: used on a real phone, at home and away through WireGuard. Not tested: a notification going away on a real phone, through a real UnifiedPush app. Battery: how often the phone is woken was counted, how much it saves on a real phone was not measured.
 
 ## [3.2.0] - 2026-12-23
 

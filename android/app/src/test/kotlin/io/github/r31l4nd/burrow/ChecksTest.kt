@@ -23,6 +23,21 @@ class ChecksTest {
         assertEquals(listOf("a"), third.calls.map { it.getString("id") })
     }
 
+    /** Looked at on another device: its notification goes from the phone too (3.3.0). */
+    @Test
+    fun aSessionThatNoLongerWaitsLosesItsNotification() {
+        val first = Checks.decide(answer(0, "a" to "t1", "b" to "t2"), null)
+        assertEquals(emptyList<String>(), first.gone)
+        val second = Checks.decide(answer(0, "b" to "t2"), first.told)
+        assertEquals(listOf("a"), second.gone)
+        // Once; and the same session calling anew keeps the one it has.
+        assertEquals(emptyList<String>(), Checks.decide(answer(0, "b" to "t9"), second.told).gone)
+        // Five named: a sixth can wait unnamed. An older Burrow names none at all.
+        val five = arrayOf("c" to "t", "d" to "t", "e" to "t", "f" to "t", "g" to "t")
+        assertEquals(emptyList<String>(), Checks.decide(answer(0, *five), first.told).gone)
+        assertEquals(emptyList<String>(), Checks.decide(JSONObject("""{"alerts":0}"""), first.told).gone)
+    }
+
     @Test
     fun alertsAreToldWhenThereAreMoreThanLastTimeNotAtTheFirstCheck() {
         val first = Checks.decide(answer(3), null)

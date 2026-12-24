@@ -167,6 +167,7 @@
     </plurals>
     <string name="tunnel_stop_all">Alles stoppen</string>
     <string name="tunnel_dropped">De verbinding met de host viel weg. Start hem opnieuw.</string>
+    <string name="tunnel_idle">Een half uur niet gebruikt. Start hem opnieuw als je hem nodig hebt.</string>
     <string name="tunnel_host_key">De sleutel van de host is niet een die deze telefoon vertrouwt. Open er eerst een keer een terminal op via de directe route.</string>
     <string name="tunnel_port_used">Poort %1$d op deze telefoon is in gebruik door een andere app.</string>
 </resources>

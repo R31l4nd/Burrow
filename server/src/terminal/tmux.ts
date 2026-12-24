@@ -18,6 +18,18 @@ export const DETACHED = 46;
 const attached = (name: string, command: string, after = '') => `${command}; R=$?; ${after}[ $R -ne 0 ] && exit $R; ${TMUX} has-session -t ${name} 2>/dev/null && exit ${DETACHED}; exit 0`;
 const attach = (name: string) => attached(name, `${TMUX} attach-session -t ${name}`);
 
+/** The throwaway session a create starts with (below): there until the real one is. */
+const initOf = (name: string) => name.replace(/^burrow-/, 'burrow-init-');
+
+/**
+ * Script that ends the session and says `@@alive` when it is still there. One
+ * still being created is waited for first (3 s at most): ended before it was
+ * there, it came after all, and ran on in the host unknown to Burrow or was
+ * said not to have ended (gate 2026-12-23).
+ */
+export const tmuxEndScript = (name: string) =>
+  `N=0; while [ $N -lt 30 ] && ${TMUX} has-session -t ${initOf(name)} 2>/dev/null; do sleep 0.1; N=$((N+1)); done; ${TMUX} kill-session -t ${name} 2>/dev/null; ${TMUX} has-session -t ${name} 2>/dev/null && echo @@alive; true`;
+
 /** Script that creates the tmux session, configures it and attaches. */
 export function tmuxCreateScript(name: string, startup: string | null, command?: string, cwd?: string): string {
   // A throwaway session of its own starts the server so options can be set,
@@ -30,7 +42,7 @@ export function tmuxCreateScript(name: string, startup: string | null, command?:
   // look for the session in `tmux ls` found it before the session was there.
   // It ends by itself (a `sleep`, no shell), also when this script is cut
   // off before it ends it.
-  const init = name.replace(/^burrow-/, 'burrow-init-');
+  const init = initOf(name);
   const lines = [
     // Server options first, before the real session exists: its shell prints
     // the first prompt (with the integration's escape sequences) straight

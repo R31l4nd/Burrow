@@ -1,5 +1,5 @@
 import headlessPkg from '@xterm/headless';
-import { watchCalls } from './calls.js';
+import { watchCalls, type Look } from './calls.js';
 import serializePkg from '@xterm/addon-serialize';
 import unicodePkg from '@xterm/addon-unicode11';
 import type { Client, ClientChannel, SFTPWrapper } from 'ssh2';
@@ -44,11 +44,6 @@ export interface Viewer {
 export type Row = typeof terminalSessions.$inferSelect;
 
 /**
- * The mouse's encoding, which the serializer leaves out: a tmux of the
- * person's own asks for SGR (1006), and a viewer that came back got the
- * mouse on in the old encoding, so tmux misread a finger's scroll.
- */
-/**
  * What else the serializer leaves out (addon-serialize 0.14): a scroll region (a tmux's or vim's
  * status line kept still, DECSTBM) and a hidden cursor. A viewer that attached under such a program
  * scrolled its status line away and showed a cursor it had hidden (review 2026-10-24). Setting the
@@ -64,6 +59,11 @@ export function screenModes(term: InstanceType<typeof Terminal>): string {
   return out;
 }
 
+/**
+ * The mouse's encoding, which the serializer leaves out: a tmux of the
+ * person's own asks for SGR (1006), and a viewer that came back got the
+ * mouse on in the old encoding, so tmux misread a finger's scroll.
+ */
 export function mouseEncoding(term: InstanceType<typeof Terminal>): string {
   const enc = (term as unknown as { _core?: { coreMouseService?: { activeEncoding?: string } } })._core?.coreMouseService?.activeEncoding;
   return enc === 'SGR' ? '\x1b[?1006h' : enc === 'SGR_PIXELS' ? '\x1b[?1016h' : '';
@@ -90,7 +90,7 @@ export class LiveSession {
   ownerId: string | null = null;
   /** Its output being recorded (F3), or null. */
   recorder: import('./recorder.js').Recorder | null = null;
-  /** A recorder made, waiting for the screen so far before it takes output (TerminalManager.#record). */
+  /** A recorder made, waiting for the screen so far before it takes output (output.ts startRecording). */
   recorderStarting: import('./recorder.js').Recorder | null = null;
   /** Without tmux: the alternate screen's switches taken out, and whether a program is on it (scrolls as arrow keys). */
   alt: import('@burrow/shared').AltScreenFilter | null = null;
@@ -134,6 +134,12 @@ export class LiveSession {
   attention: { at: number; text: string | null } | null = null;
   /** When its owner was last told of a call: not again within a minute. */
   toldAt = 0;
+  /** Its owner's devices show a notification of a call (CallState). */
+  told = false;
+  /** The screen as someone read it before they left, until someone types (CallState). */
+  looked: Look | null = null;
+  /** A bell on that same screen, looked at again in a moment. */
+  bellAgain: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     readonly row: Row,

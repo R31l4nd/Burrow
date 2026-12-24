@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AWAY_MS, seenHere } from './presence.js';
+import { AWAY_MS, hereLately, seenHere } from './presence.js';
 
 // Sessions that call you (3.0, audit 2026-12-15 A1): a session on a computer's screen counts as seen
 // only while someone is at that computer; its tab left open while they are away lets the call go out.
@@ -14,6 +14,11 @@ describe('someone looks at a session here', () => {
 
   it('on a phone the screen goes dark by itself: being on it is enough', () => {
     expect(at({ touch: true, lastInput: now - AWAY_MS * 10 })).toBe(true);
+  });
+
+  it('left on by itself (no touch, key or mouse for minutes) is not read; left by someone who was at it is (2026-12-24)', () => {
+    expect(hereLately(now, now - 60_000)).toBe(true);
+    expect(hereLately(now, now - AWAY_MS)).toBe(false);
   });
 
   it('a hidden page or an app in the background is never looked at', () => {

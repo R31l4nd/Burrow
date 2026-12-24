@@ -18,7 +18,7 @@ device.generateKeys();
 const auth = Buffer.alloc(16, 7);
 
 /** What a push said, opened with the device's keys (as in push.test.ts). */
-function open(body: Buffer): { title: string; body: string; page: string; topic: string } {
+function open(body: Buffer): { title: string; body: string; page: string; topic: string; close?: { topic: string; page: string } } {
   const salt = body.subarray(0, 16);
   const asPublic = body.subarray(21, 21 + body[20]!);
   const info = Buffer.concat([Buffer.from('WebPush: info\0'), device.getPublicKey(), asPublic]);
@@ -189,5 +189,64 @@ describe('a session that calls', () => {
     a.close();
     await a.closed;
     await t.request('DELETE', `/api/terminal/sessions/${s.id}`);
+  });
+});
+
+// The user, 2026-12-24: Claude Code rings a minute after its answer; read and left within that minute, the
+// phone still said a terminal waited, for what had been read.
+describe('what someone read before they left', () => {
+  const running = async (d: string) => {
+    const s = await t.json<TerminalSessionInfo>('POST', '/api/terminal/sessions', { hostId: host.id });
+    const a = await openTerminal(t, s.id);
+    await a.waitFor((m) => m.t === 'snapshot');
+    a.send({ t: 'seen', on: true });
+    a.send({ t: 'input', d: `echo answer-$((6*7)); ${d}\r` });
+    await a.waitFor((m) => m.t === 'output' && m.d.includes('answer-42'));
+    t.advance(61_000);
+    return { s, a, before: sent.length };
+  };
+  const end = async (x: Awaited<ReturnType<typeof running>>) => {
+    x.a.close();
+    await x.a.closed;
+    await t.request('DELETE', `/api/terminal/sessions/${x.s.id}`);
+  };
+
+  it('a bell about it is no call; left without reading it (the person away) it is', async () => {
+    const [read, away] = await Promise.all([running("sleep 3; printf '\\a'; sleep 60"), running("sleep 3; printf '\\a'; sleep 60")]);
+    const before = sent.length;
+    read.a.send({ t: 'seen', on: false, read: true });
+    away.a.send({ t: 'seen', on: false, read: false });
+    await expect.poll(async () => (await info(away.s.id)).attention, { timeout: 10_000 }).not.toBeNull();
+    // The one read rang at about the same time, and is looked at again 1.5 s later.
+    await new Promise((r) => setTimeout(r, 3500));
+    expect((await info(read.s.id)).attention).toBeNull();
+    expect(sent.slice(before).map((b) => open(b).page)).toEqual([`/term/${away.s.id}`]);
+    await Promise.all([end(read), end(away)]);
+  });
+
+  it('something new on the screen is a call, also when it is drawn just after the bell', async () => {
+    const x = await running("sleep 3; printf '\\a'; sleep 0.7; echo May I run the tests?; sleep 60");
+    x.a.send({ t: 'seen', on: false, read: true });
+    await expect.poll(async () => (await info(x.s.id)).attention, { timeout: 10_000 }).not.toBeNull();
+    await expect.poll(() => sent.length).toBe(x.before + 1);
+    await end(x);
+  });
+
+  it('looked at anywhere, its notification goes from the phone that can take it away', async () => {
+    const d = await t.json<{ id: number }>('POST', '/api/push/devices', { kind: 'unifiedpush', label: 'New app', endpoint: 'https://push.example.net/up/closes', p256dh: device.getPublicKey().toString('base64url'), auth: auth.toString('base64url'), lang: 'en', closes: true });
+    const x = await running("sleep 1; printf '\\a'; sleep 60");
+    x.a.send({ t: 'seen', on: false });
+    // Both phones told; only the one whose app knows how is told to take it away.
+    await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(x.before + 2);
+    x.a.send({ t: 'seen', on: true });
+    await expect.poll(() => sent.length).toBe(x.before + 3);
+    expect(open(sent.at(-1)!)).toEqual({ close: { topic: 'sessions', page: `/term/${x.s.id}` } });
+    // Looked at again: nothing more to take away.
+    x.a.send({ t: 'seen', on: false });
+    x.a.send({ t: 'seen', on: true });
+    await new Promise((r) => setTimeout(r, 500));
+    expect(sent.length).toBe(x.before + 3);
+    await end(x);
+    await t.request('DELETE', `/api/push/devices/${d.id}`);
   });
 });

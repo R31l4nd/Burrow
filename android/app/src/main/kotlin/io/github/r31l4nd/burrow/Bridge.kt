@@ -292,6 +292,11 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
 
             // Burrow's own push (Push.kt): where it reaches this phone, if on.
             "pushState" -> answer(Result.success(pushState()))
+            // A session on the screen here: its notification goes, also without push (3.3.0).
+            "sessionSeen" -> {
+                Push.close(activity, Push.sessionTag(p.getString("id")))
+                answer(Result.success(null))
+            }
             // The UnifiedPush apps on the phone that can carry it: none, and the page says how to get one (3.0).
             "pushCarriers" -> answer(Result.success(BridgeProtocol.obj("count" to UnifiedPush.getDistributors(activity).size)))
 
@@ -827,7 +832,8 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
         }
     }
 
-    private fun pushState(): Any? = prefs.pushEndpoint?.let { JSONObject(it) }
+    /** With `closes`: this app takes a notification away again when Burrow says so (3.3.0). */
+    private fun pushState(): Any? = prefs.pushEndpoint?.let { JSONObject(it).put("closes", true) }
 
     private val downloadsChanged: () -> Unit = { emit("downloads", Downloads.json()) }
     private val tunnelsChanged: () -> Unit = { emit("tunnels", Tunnels.json()) }
