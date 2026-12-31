@@ -1407,4 +1407,53 @@ class DeviceTest : WebTestBase() {
         assertNotNull("read with the widget's own key", n)
         assertFalse("no sign-in asked for", prefs.widgetSignIn)
     }
+
+    /** A link to a file (3.4) goes to Android's own chooser as plain text: the person picks who gets it. */
+    @Test
+    fun tzw_aLinkGoesOnToAnotherApp() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val web = main(scenario)
+            opened(web)
+            val asked = java.util.concurrent.LinkedBlockingQueue<android.content.Intent>()
+            val watch = object : android.app.Instrumentation.ActivityMonitor() {
+                override fun onStartActivity(intent: android.content.Intent): android.app.Instrumentation.ActivityResult? {
+                    if (intent.action != android.content.Intent.ACTION_CHOOSER) return null
+                    asked.add(intent)
+                    return android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null)
+                }
+            }
+            instr.addMonitor(watch)
+            try {
+                js(web, "BurrowAndroid.postMessage(JSON.stringify({ id: 990003, method: 'shareText', params: { text: 'https://burrow.example/s/abc' } }))")
+                val chooser = asked.poll(10, java.util.concurrent.TimeUnit.SECONDS)
+                assertNotNull("the chooser was opened", chooser)
+                val send = androidx.core.content.IntentCompat.getParcelableExtra(chooser!!, android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!
+                assertEquals(android.content.Intent.ACTION_SEND, send.action)
+                assertEquals("text/plain", send.type)
+                assertEquals("https://burrow.example/s/abc", send.getStringExtra(android.content.Intent.EXTRA_TEXT))
+            } finally {
+                instr.removeMonitor(watch)
+            }
+        }
+    }
+
+    /** The screenshots' own check: a black screen with the system's icons over it passed as a picture (2026-12-24). */
+    @Test
+    fun tzx_aBlackPictureIsNoticedBehindTheBars() {
+        val bmp = android.graphics.Bitmap.createBitmap(1080, 2400, android.graphics.Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(android.graphics.Color.BLACK)
+        assertTrue("black", isBlack(bmp))
+        // The clock and the battery, the bar to swipe at the bottom.
+        val c = android.graphics.Canvas(bmp)
+        val white = android.graphics.Paint().apply { color = android.graphics.Color.WHITE }
+        c.drawRect(80f, 40f, 280f, 90f, white)
+        c.drawRect(980f, 40f, 1010f, 90f, white)
+        c.drawRect(400f, 2360f, 680f, 2376f, white)
+        assertTrue("black behind the bars", isBlack(bmp))
+        // The app's dark theme, and one line of text on black, are something to see.
+        c.drawRect(100f, 1000f, 900f, 1060f, white)
+        assertFalse("a line of text", isBlack(bmp))
+        bmp.eraseColor(android.graphics.Color.rgb(15, 20, 17))
+        assertFalse("the dark theme", isBlack(bmp))
+    }
 }

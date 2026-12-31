@@ -142,7 +142,7 @@ class WireGuardTest : WebTestBase() {
             prefs.origin = "https://10.99.0.1:9"
             // Open (no lock in this test): the tabs stay in front instead of
             // giving way to Burrow's lock.
-            instr.runOnMainSync { app.unlocked = true }
+            instr.runOnMainSync { app.unlockForTest() }
             try {
                 val intent = android.content.Intent(ctx, AppTabsActivity::class.java)
                     .putExtra(AppTabsActivity.EXTRA_ID, 99_001L)

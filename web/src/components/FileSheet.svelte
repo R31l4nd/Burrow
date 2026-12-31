@@ -1,12 +1,12 @@
 <script lang="ts">
   import { ask } from '../lib/confirm.svelte.js';
   import { session } from '../lib/session.svelte.js';
-  import { targetKey, type FileEntry, type TextFile } from '@burrow/shared';
+  import { SHARE_DEFAULT_HOURS, SHARE_HOURS, targetKey, type FileEntry, type ShareLink, type TextFile } from '@burrow/shared';
   import { ApiFailure, errorMessage, get, post } from '../lib/api.js';
   import { android, androidInfo } from '../lib/android.js';
   import { clipboard, formatBytes, followJob, openKind, pasteInto, rawUrl, setClipboard } from '../lib/files.svelte.js';
   import { data } from '../lib/data.svelte.js';
-  import { dateLocale, t } from '../lib/i18n/index.svelte.js';
+  import { dateLocale, dateTime, t } from '../lib/i18n/index.svelte.js';
   import { go, goFrom, here, to } from '../lib/router.svelte.js';
   import { copyText, toast } from '../lib/ui.svelte.js';
   import Dialog from './Dialog.svelte';
@@ -52,7 +52,7 @@
   } = $props();
   const edit = (path: string) => (onedit ? ((open = false), onedit(path)) : go(to(`/edit/${hostId}`, { p: path })));
 
-  let view = $state<'menu' | 'rename' | 'props' | 'compare'>('menu');
+  let view = $state<'menu' | 'rename' | 'props' | 'compare' | 'link'>('menu');
 
   // Compare with another file, on this host or another: both read, one diff.
   let cmpHost = $state(0);
@@ -111,6 +111,41 @@
     bySudo = [...bySudo, `${rootOnly.host}:${rootOnly.path}`];
     void compare();
   }
+
+  // A link that gives this file to whoever has it, at home or through WireGuard (3.4). Shown once:
+  // Burrow keeps only its hash.
+  let linkHours = $state<number>(SHARE_DEFAULT_HOURS);
+  let linkPw = $state('');
+  let made = $state<{ link: ShareLink; url: string } | null>(null);
+  let shareText = $state(false);
+  if (android) void androidInfo().then((i) => (shareText = !!i?.shareText));
+  function startLink() {
+    linkHours = SHARE_DEFAULT_HOURS;
+    linkPw = '';
+    made = null;
+    view = 'link';
+  }
+  async function makeLink(e: SubmitEvent) {
+    e.preventDefault();
+    if (made) return void copyLink();
+    const it = item!;
+    busy = true;
+    try {
+      const r = await post<{ link: ShareLink; url: string }>(`/api/files/${hostId}/share-link`, { path: it.path, hours: linkHours, ...(linkPw ? { password: linkPw } : {}) });
+      // Closed, or another file's menu by now: the link is in the list on Files, to stop there.
+      if (open && item?.path === it.path && view === 'link') made = r;
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      busy = false;
+    }
+  }
+  const copyLink = async () => {
+    if (await copyText(made!.url)) toast(t('common.copied'));
+    else toast(t('sharelink.copyFailed'), 'error');
+  };
+  const sendLink = () => android!.shareText({ text: made!.url }).catch((err: unknown) => toast(errorMessage(err), 'error'));
+
   let newName = $state('');
   let mode = $state(0);
   // Each for everything inside, apart: an owner change for a whole folder
@@ -135,6 +170,7 @@
   // A new name or other properties typed and not applied: closing asks first (AUDIT2 UI-25).
   const dirty = () =>
     (view === 'rename' && newName !== (item?.name ?? '')) ||
+    (view === 'link' && !made && linkPw !== '') ||
     (view === 'props' && (mode !== (item?.mode ?? 0) || owner !== (item?.owner ?? '') || group !== (item?.group ?? '')));
   $effect.pre(() => {
     if (!open) return;
@@ -297,6 +333,7 @@
           <button class="btn" onclick={() => native('share')}>{t('files.share')}</button>
           {#if phoneFiles}<button class="btn" onclick={copyToPhone} data-testid="copy-to-phone">{t('phone.copyToPhone')}</button>{/if}
         {/if}
+        {#if admin}<button class="btn" onclick={startLink} data-testid="share-link">{t('sharelink.make')}</button>{/if}
       {:else}
         <button class="btn primary" onclick={() => ((open = false), go(to(`/files/${hostId}`, { p: item!.path })))}>{t('files.openFolder')}</button>
         {#if admin}<button class="btn" disabled={busy} onclick={() => openWorkspace(item!.path)} data-testid="open-workspace">{t('ws.openAsWorkspace')}</button>{/if}
@@ -379,6 +416,30 @@
         {#if cmp.a === cmp.b}<p class="small">{t('files.compareSame')}</p>{:else}{#await import('./DiffView.svelte') then m}<m.default original={cmp.b} modified={cmp.a} label={cmp.label} names={cmp.names} />{/await}{/if}
       {/if}
     </form>
+  {:else if view === 'link' && item}
+    <form id="sheet-form" class="stack" onsubmit={makeLink}>
+      {#if made}
+        <p class="small" data-testid="share-made">{t('sharelink.made', { date: dateTime(made.link.expiresAt) })}{made.link.password ? ` ${t('sharelink.tellPassword')}` : ''}</p>
+        <label class="field">
+          <span>{t('sharelink.link')}</span>
+          <input readonly value={made.url} class="mono" onfocus={(e) => e.currentTarget.select()} data-testid="share-url" />
+        </label>
+        <p class="dim small">{t('sharelink.once')}</p>
+        {#if shareText}<button type="button" class="btn" onclick={sendLink} data-testid="share-send">{t('sharelink.send')}</button>{/if}
+      {:else}
+        <p class="small">{t('sharelink.about')}</p>
+        <label class="field">
+          <span>{t('sharelink.works')}</span>
+          <select bind:value={linkHours} data-testid="share-hours">
+            {#each SHARE_HOURS as h (h)}<option value={h}>{h < 24 ? t('sharelink.hours', { n: h }) : t('sharelink.days', { n: h / 24 })}</option>{/each}
+          </select>
+        </label>
+        <label class="field">
+          <span>{t('sharelink.password')}</span>
+          <input type="password" bind:value={linkPw} minlength="4" maxlength="200" autocomplete="new-password" data-testid="share-password" />
+        </label>
+      {/if}
+    </form>
   {:else if view === 'rename'}
     <form id="sheet-form" class="stack" onsubmit={rename}>
       <label class="field">
@@ -427,7 +488,7 @@
 <!-- A form's Back and its main button in the dialog's footer, in sight (UIA-01, UIB-08). -->
 {#snippet formActions()}
   <button type="button" class="btn" onclick={() => (view = 'menu')}>{t('common.back')}</button>
-  <button class="btn primary" form="sheet-form" disabled={busy} data-testid={view === 'compare' ? 'compare-go' : undefined}>{view === 'compare' ? t('files.compare') : view === 'rename' ? t('files.rename') : t('common.save')}</button>
+  <button class="btn primary" form="sheet-form" disabled={busy} data-testid={view === 'compare' ? 'compare-go' : view === 'link' ? 'share-go' : undefined}>{view === 'compare' ? t('files.compare') : view === 'link' ? (made ? t('sharelink.copy') : t('sharelink.create')) : view === 'rename' ? t('files.rename') : t('common.save')}</button>
 {/snippet}
 
 

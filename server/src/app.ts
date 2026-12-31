@@ -63,6 +63,7 @@ import { registerAiRoutes } from './ai/routes.js';
 import { applySystemSettings, registerSystemRoutes } from './system/settings.js';
 import { FileAccessGuard, registerFileAccessRoutes } from './files/access.js';
 import { registerFileRoutes } from './files/routes.js';
+import { registerShareLinkRoutes } from './files/sharelinks.js';
 import { SftpPool } from './files/pool.js';
 import { registerLintRoutes } from './lint/routes.js';
 import { AppFrames, registerAppRoutes } from './apps/routes.js';
@@ -404,6 +405,7 @@ export async function buildApp(deps: AppDeps): Promise<BurrowApp> {
   });
   registerFileAccessRoutes(app, ctx);
   await registerFileRoutes(app, ctx, files, fileGuard);
+  await registerShareLinkRoutes(app, ctx, files, fileGuard);
   registerLspRoutes(app, lsp, dockerSockets);
   registerLintRoutes(app, ctx, files, fileGuard);
   const uptime = new UptimeMonitor(ctx, deps.fetch ?? fetch, null);

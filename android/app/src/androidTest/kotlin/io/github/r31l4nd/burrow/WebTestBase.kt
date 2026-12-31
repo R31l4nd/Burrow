@@ -223,16 +223,31 @@ abstract class WebTestBase {
     }
 
     /**
+     * Nothing to see between the system's bars. Their icons are drawn over a black screen too: with
+     * those counted a black picture passed (50-direct-tunnels, 2026-12-24). No screen of the app is
+     * pure black, its dark theme neither.
+     */
+    protected fun isBlack(bmp: android.graphics.Bitmap): Boolean {
+        val bar = bmp.height / 12
+        return (bar until bmp.height - bar step 16).all { y -> (0 until bmp.width step 16).all { x -> bmp.getPixel(x, y) and 0xffffff == 0 } }
+    }
+
+    /**
      * A screenshot for the review of every screen (scripts/android-test.sh
      * copies them to artifacts/android-screens/). Debug builds allow them.
      */
     protected fun screenshot(name: String, mayBeBlack: Boolean = false) {
         Thread.sleep(1200)
-        val bmp = instr.uiAutomation.takeScreenshot() ?: return
-        // All black: a secure window in front (the system's fingerprint prompt), not the screen meant.
-        // Such a picture passed without a word before; now the test says what stood in front.
-        val black = (0 until bmp.height step 16).all { y -> (0 until bmp.width step 16).all { x -> bmp.getPixel(x, y) and 0xffffff == 0 } }
-        if (black && !mayBeBlack) fail("screenshot $name is black: a secure window in front (${inFront()})")
+        var bmp = instr.uiAutomation.takeScreenshot() ?: return
+        // Black: a secure window in front (the system's fingerprint prompt), or the screen not drawn yet,
+        // not the screen meant. Such a picture passed without a word before; now it gets a few seconds,
+        // and then the test says what stood in front.
+        val until = System.currentTimeMillis() + 8_000
+        while (!mayBeBlack && isBlack(bmp) && System.currentTimeMillis() < until) {
+            Thread.sleep(500)
+            bmp = instr.uiAutomation.takeScreenshot() ?: return
+        }
+        if (!mayBeBlack && isBlack(bmp)) fail("screenshot $name is black: a secure window in front, or nothing drawn (${inFront()})")
         val dir = java.io.File(ctx.filesDir, "screens").apply { mkdirs() }
         // Run again as a tablet or turned (scripts/android-test.sh): its screens apart.
         val prefix = androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("shotPrefix") ?: ""

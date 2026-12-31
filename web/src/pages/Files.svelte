@@ -20,6 +20,7 @@
   import Dialog from '../components/Dialog.svelte';
   import FileSheet from '../components/FileSheet.svelte';
   import Icon from '../components/Icon.svelte';
+  import ShareLinks from '../components/ShareLinks.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import Viewer from '../components/Viewer.svelte';
   import { ApiFailure, del, errorMessage, get, post } from '../lib/api.js';
@@ -462,6 +463,7 @@
       {/each}
       {#if mine && !data.hosts.some((h) => myFolders(h.id).length)}<p class="empty">{t('files.noneGranted')}</p>{/if}
     </div>
+    <ShareLinks />
   </div>
 {:else}
   <!-- Room at the end for the bar over the list, as high as it is (AUDIT2 PAGE-26: it covered the last rows). -->

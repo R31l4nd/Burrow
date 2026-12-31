@@ -28,7 +28,7 @@ class ServerChangeTest : WebTestBase() {
         WidgetKey.publicKey()
         prefs.widgetLast = """{"hosts":3}"""
         prefs.widgetSignIn = true
-        instr.runOnMainSync { app.unlocked = true }
+        instr.runOnMainSync { app.unlockForTest() }
         ActivityScenario.launch<SetupActivity>(Intent(ctx, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_CHANGE, true)).use {
             val input = device.wait(Until.findObject(By.res(ctx.packageName, "server_input")), 10_000)
             assertNotNull("the setup screen", input)

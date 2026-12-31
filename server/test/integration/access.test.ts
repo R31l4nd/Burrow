@@ -125,6 +125,8 @@ const MUST_STEP_UP = [
   'POST /api/docker/updates/run',
   'PUT /api/docker/updates/settings',
   'POST /api/files/:hostId/delete',
+  // A file that leaves Burrow's sign-in (3.4).
+  'POST /api/files/:hostId/share-link',
   'POST /api/files/:hostId/sudo/read',
   'POST /api/files/:hostId/sudo/list',
   'PUT /api/files/:hostId/sudo/text',

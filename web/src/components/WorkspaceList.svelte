@@ -37,7 +37,7 @@
 
 {#if loadError}
   {#if heading}<h2 class="group">{t('ws.title')}</h2>{/if}
-  <LoadFailed message={loadError} onretry={load} />
+  <LoadFailed inline message={loadError} onretry={load} />
 {:else if list.length}
   {#if heading}<h2 class="group">{t('ws.title')}</h2>{/if}
   <div class="list" data-testid="workspaces">

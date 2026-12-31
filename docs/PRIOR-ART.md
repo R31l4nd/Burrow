@@ -165,6 +165,27 @@ Checked 2026-10-06.
 
 ## Files and editor
 
+- **A file shared by a link (3.4)**: Nextcloud
+  ([docs](https://docs.nextcloud.com/server/19/user_manual/files/sharing.html)),
+  File Browser, File Browser Quantum and Pingvin Share
+  ([repo](https://github.com/stonith404/pingvin-share)) all give a file away
+  with an end date and an optional password.
+  - Taken over: the end date (always one here), the password, a count of
+    downloads, one list of the links with a way to stop each.
+  - Learned from their holes: File Browser gave a password-protected share a
+    second address with a token of its own, which worked without the
+    password ([CVE-2025-52996](https://osv.dev/vulnerability/CVE-2025-52996));
+    Quantum gave that direct address away before the password
+    ([CVE-2026-27611](https://nvd.nist.gov/vuln/detail/CVE-2026-27611)); an
+    answer carried the password's hash
+    ([CVE-2026-62684](https://osv.dev/vulnerability/CVE-2026-62684)). Burrow
+    has one address for the page and the file, checks the password in the
+    request that sends the file, keeps only hashes and never sends them.
+  - Not taken over: folders, uploads by link, showing the file in the
+    browser (a host's file is never a page in Burrow's origin), and links
+    for operators. Nor a copy in a Nextcloud: the user wants links at home
+    and through WireGuard only, and Burrow never on the internet.
+
 - **Termix** file manager: SFTP with sudo, viewers for code, images, audio and
   video; transfers between servers with integrity checks.
   - Burrow has: sudo saves, resumable uploads, copy between hosts, LSP.

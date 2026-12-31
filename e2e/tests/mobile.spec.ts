@@ -1461,6 +1461,8 @@ for (const tmux of ['never', 'always'] as const) {
 }
 
 test('a phone turned on its side with its keyboard up: the terminal keeps the room', async ({ page }) => {
+  // Two reloads and two screens looked at in every pass: a busy machine needs more than the minute.
+  test.setTimeout(120_000);
   // Found by the Android test turned: the tabs, the labels, the key bar and
   // the text box took all the height, and nothing of the terminal showed.
   await signIn(page);

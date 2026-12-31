@@ -340,6 +340,26 @@ async function tour(page: Page, vp: (typeof VARIANTS)[number][0], size: { width:
       },
     },
     { name: 'files-hosts', url: '/#/files' },
+    // Files that a link gives away (3.4): a long name and path, one with a password, never downloaded; and not read.
+    {
+      name: 'files-shared',
+      url: '/#/files',
+      ready: async (p: Page) => {
+        const link = (id: number, path: string, password: boolean, downloads: number) => ({ id, hostId: sshd.id, path, name: path.split('/').at(-1), password, by: 'admin', createdAt: '2026-12-01T10:00:00.000Z', expiresAt: '2027-01-30T21:45:00.000Z', downloads, lastAt: null });
+        await p.route('**/api/share-links', (r) => r.fulfill({ json: [link(9801, '/srv/media/exports/holiday-photos-of-the-whole-family-summer-2026-original-quality.tar.gz', true, 12), link(9802, '/home/tester/notes.txt', false, 0)] }));
+        await p.reload();
+        await expect(p.getByTestId('share-links').locator('.list-item')).toHaveCount(2, { timeout: 20_000 });
+      },
+    },
+    {
+      name: 'files-shared-failed',
+      url: '/#/files',
+      ready: async (p: Page) => {
+        await p.route('**/api/share-links', (r) => r.fulfill({ status: 500, json: { error: 'internal' } }));
+        await p.reload();
+        await expect(p.getByTestId('load-failed')).toBeVisible({ timeout: 20_000 });
+      },
+    },
     { name: 'files', url: `/#/files/${sshd.id}?p=~` },
     { name: 'file-sheet', url: `/#/files/${sshd.id}?p=~`, open: (p, T) => click(p, T('files.menuFor', { name: 'proj' })) },
     { name: 'folder-sheet', url: `/#/files/${sshd.id}?p=~`, open: (p, T) => click(p, T('files.more')) },
@@ -888,6 +908,7 @@ async function tour(page: Page, vp: (typeof VARIANTS)[number][0], size: { width:
       await page.unroute('**/api/workspace/*/files?*');
       await page.unroute('**/api/system/log-events');
       await page.unroute('**/api/tunnels');
+      await page.unroute('**/api/share-links');
       await page.unroute(/\/api\/hosts\/\d+\/smart$/);
       await unrouteDisk(page);
       await page.unroute('**/api/docker/*/containers/*/inspect');

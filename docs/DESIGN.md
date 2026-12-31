@@ -43,6 +43,15 @@ declares nothing is **admin-only with a finished account**, so a forgotten
 annotation fails closed. `enforceAccess` in `auth/routes.ts` applies the
 rules in one place.
 
+One page outside `/api` answers without a sign-in: `/s/<token>`, a file
+shared by a link (`server/src/files/sharelinks.ts`). GET shows what it is and
+POST sends it, so a messenger's preview downloads nothing. The token is 256
+random bits, kept as a hash and shown once; the page is made by the server
+with a policy of its own that allows no script; the file is always a
+download, from the real path it had when the link was made. Making a link is
+an admin's and needs a fresh step-up. Unknown, expired and stopped links get
+the same answer.
+
 `stepUp` (a sign-in in the last 15 minutes) guards what changes who gets in,
 who reads which files, or what runs unattended: users, invites, sign-in methods, keys and host
 credentials, opening a terminal and sharing or recording one, sudo reads and saves, containers and stacks, Burrow updating itself and the

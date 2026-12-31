@@ -1,0 +1,1 @@
+Share a file with a link: whoever has it downloads that one file without signing in, at home or through WireGuard. Choose how long it works and, if you like, a password. Files lists your links, with Stop beside each. From the app you send the link on with another app.

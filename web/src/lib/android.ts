@@ -34,6 +34,8 @@ export interface AndroidInfo {
   asksItself?: boolean;
   /** phoneSetAllFiles(true) is asked by the app itself too, also with Android's permission held; {cancelled} on No (apps from 2.29.0). */
   asksAllFiles?: boolean;
+  /** A line of text handed to another app (shareText; apps from 3.4.0). */
+  shareText?: boolean;
   /** The home screen widget (widget*; apps from 2.11.0). */
   widget?: boolean;
 }
@@ -169,6 +171,7 @@ class Bridge extends PortBridge {
   // The app fetches the file itself (with this page's cookie) and picks
   // the type from the name. An edited file comes back as "fileChanged".
   openWith = (p: { url: string; name: string; hostId: number; path: string; editable: boolean }) => this.call('openWith', p);
+  shareText = (p: { text: string }) => this.call('shareText', p);
   share = (p: { url: string; name: string }) => this.call('share', p);
   sharedFiles = () => this.call<NativeFile[]>('sharedFiles');
   /** Up to `length` bytes of a held file, base64. */

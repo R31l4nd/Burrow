@@ -152,7 +152,7 @@ class DirectRouteTest : WebTestBase() {
      */
     @Test
     fun d3_portForward() {
-        app.unlocked = true
+        app.unlockForTest()
         androidx.test.espresso.intent.Intents.init()
         try {
             androidx.test.espresso.intent.Intents.intending(androidx.test.espresso.intent.matcher.IntentMatchers.hasAction(android.content.Intent.ACTION_VIEW))
@@ -187,7 +187,7 @@ class DirectRouteTest : WebTestBase() {
      */
     @Test
     fun d4_savedTunnel() {
-        app.unlocked = true
+        app.unlockForTest()
         androidx.test.espresso.intent.Intents.init()
         try {
             androidx.test.espresso.intent.Intents.intending(androidx.test.espresso.intent.matcher.IntentMatchers.hasAction(android.content.Intent.ACTION_VIEW))
@@ -225,7 +225,7 @@ class DirectRouteTest : WebTestBase() {
     /** One nobody uses ends by itself, and says why: it held a connection on the battery (2026-12-24). */
     @Test
     fun d5_savedTunnelEndsUnused() {
-        app.unlocked = true
+        app.unlockForTest()
         Tunnels.idleMs = 8_000
         androidx.test.espresso.intent.Intents.init()
         try {

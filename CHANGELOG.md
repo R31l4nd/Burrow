@@ -6,6 +6,24 @@ says how it was verified.
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-30
+
+### Added
+
+- Files: *Share with a link...* in a file's menu makes a link that downloads that one file without signing in, for an hour to 30 days, with a password if you like. It works where Burrow itself does, at home or through WireGuard. *Files* lists the links with how often each was used, and *Stop*. Keys, `.env` files and Burrow's own data get no link. In the Android app (of this version) the link goes on to another app.
+
+### Security
+
+- `ws`, the server's WebSocket library, to 8.23.4: a peer could crash the server or fill its memory with crafted frames (CVE-2026-162252, CVE-2026-162253). Burrow opens a WebSocket only to someone who is signed in, so an outsider could not use it.
+
+### Fixed
+
+- Files and Hosts: when the list of workspaces could not be read, its message and *Try again* took most of a phone's screen and pushed the hosts out of sight.
+
+### Verified
+
+- The gate, the Android app's test on an emulator (with the update from the release before), and a fresh install. Links were tried without a sign-in: in a browser (with and without a password, and once stopped), and against the server (a download broken off half-way, an expired link, a file that had become a link to another one). The app hands the link to Android's own chooser (seen on the emulator). Not tested: a link opened on another real phone through WireGuard. The app test's check for black screenshots now looks behind the system's bars; it is red with the old rule.
+
 ## [3.3.0] - 2026-12-24
 
 ### Changed

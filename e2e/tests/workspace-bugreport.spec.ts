@@ -292,7 +292,8 @@ test('on a long page the picture has the bottom bar at its bottom, not over the 
     new MutationObserver(() => w.__nav.push(nav.getAttribute('style') ?? '')).observe(nav, { attributes: true, attributeFilter: ['style'] });
   });
   await page.getByTestId('bug-button').click();
-  await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible();
+  // Opens once the picture is made: a long page on a busy machine takes longer than 5 s.
+  await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible({ timeout: 20_000 });
   const nav = await page.evaluate(() => (window as unknown as { __nav: string[] }).__nav);
   expect(nav.some((s) => s.includes('position: absolute') && s.includes('bottom: 0'))).toBe(true);
   expect(nav.at(-1)).toBe('');

@@ -161,6 +161,11 @@ export class FileAccessGuard {
     return paths.filter((p) => !closedToOperators(p) && folderAllowed(p, resolved) && !own.some((d) => insideFolder(p, d)) && !data.some((d) => insideFolder(p, d)));
   }
 
+  /** Keys, and Burrow's own folders and data (its .env, secrets, database): no link is made for one, not by an admin either. */
+  async secret(hostId: number, conn: Conn, real: string): Promise<boolean> {
+    return closedToOperators(real) || (await this.#ownDirs(hostId)).some((d) => insideFolder(real, d)) || (await this.#inData(hostId, conn.sftp, real));
+  }
+
   async #allowed(hostId: number, conn: Conn, rule: FileAccessRule, real: string): Promise<boolean> {
     if (closedToOperators(real)) return false;
     if (!folderAllowed(real, await this.#resolve(hostId, conn.sftp, rule))) return false;

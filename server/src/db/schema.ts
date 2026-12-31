@@ -619,6 +619,22 @@ export const tunnels = sqliteTable(
   (t) => [uniqueIndex('tunnels_user_port').on(t.userId, t.localPort)],
 );
 
+/** Files shared by a link (3.4): downloaded without signing in, until over or stopped (files/sharelinks.ts). */
+export const shareLinks = sqliteTable('share_links', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  tokenHash: text('token_hash').notNull().unique(),
+  userId: integer('user_id').notNull(),
+  hostId: integer('host_id').notNull(),
+  path: text('path').notNull(),
+  name: text('name').notNull(),
+  size: integer('size').notNull(),
+  passwordHash: text('password_hash'),
+  createdAt: integer('created_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+  downloads: integer('downloads').notNull().default(0),
+  lastAt: integer('last_at'),
+});
+
 export const uploads = sqliteTable('uploads', {
   id: text('id').primaryKey(),
   userId: integer('user_id').notNull(),

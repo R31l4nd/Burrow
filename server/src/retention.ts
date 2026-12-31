@@ -1,6 +1,7 @@
 import { and, count, desc, eq, gt, lt, lte } from 'drizzle-orm';
 import type { Ctx } from './context.js';
 import { alertCounts, alerts, auditLog, reports, stackUpdates } from './db/schema.js';
+import { pruneShareLinks } from './files/sharelinks.js';
 import { pruneLogEvents } from './logevents.js';
 import { pruneRecordings } from './terminal/recordings.js';
 import { pruneUsage } from './usage.js';
@@ -35,6 +36,7 @@ export function pruneOld(ctx: Ctx): { audit: number; alerts: number; reports: nu
     if (last) updates += ctx.db.delete(stackUpdates).where(and(stack, lte(stackUpdates.id, last.id))).run().changes;
   }
   const recordingsGone = pruneRecordings(ctx);
+  pruneShareLinks(ctx);
   pruneLogEvents(ctx);
   const usageGone = pruneUsage(ctx);
   if (audit || old || reportsGone || recordingsGone || counts || updates || usageGone) ctx.log.info({ audit, alerts: old, reports: reportsGone, recordings: recordingsGone, alertCounts: counts, stackUpdates: updates, usage: usageGone }, 'retention: old entries removed');

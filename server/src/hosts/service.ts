@@ -10,7 +10,7 @@ import {
 } from '@burrow/shared';
 import { hostDefaults } from './defaults.js';
 import type { Ctx } from '../context.js';
-import { commandSchedules, hostGroups, hosts, hostTags, reportSchedules, sshKeys, tunnels, uploads } from '../db/schema.js';
+import { commandSchedules, hostGroups, hosts, hostTags, reportSchedules, shareLinks, sshKeys, tunnels, uploads } from '../db/schema.js';
 import { HttpError } from '../http.js';
 import { unsealKey } from '../keys/vault.js';
 import { forgetLimits } from './limits.js';
@@ -230,6 +230,8 @@ export function deleteHost(ctx: Ctx, id: number): Host {
     tx.delete(hosts).where(eq(hosts.id, id)).run();
     // Everyone's saved tunnels to it (3.2).
     tx.delete(tunnels).where(eq(tunnels.hostId, id)).run();
+    // And the links to files on it (3.4).
+    tx.delete(shareLinks).where(eq(shareLinks.hostId, id)).run();
     for (const s of tx.select().from(commandSchedules).all()) {
       if ((JSON.parse(s.hostIds) as number[]).includes(id)) tx.update(commandSchedules).set({ hostIds: withoutHost(s.hostIds, id) }).where(eq(commandSchedules.id, s.id)).run();
     }

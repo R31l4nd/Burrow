@@ -227,6 +227,26 @@ checked"). Uploads resume by themselves after a dropped connection. An
 upload over a name that is there already asks *Replace* or *Keep both*
 (the new one as "name (1).ext").
 
+*Share with a link...* in a file's menu (admins) makes a link that
+downloads that one file without signing in. You choose how long it works
+(an hour to 30 days, 7 days unless you change it) and, if you like, a
+password. The link works wherever Burrow itself does: at home, or through
+WireGuard. It does not make Burrow reachable from the internet, and Burrow
+should not be. Good to know:
+
+- Burrow asks you to confirm first and shows the link once. In the Android
+  app (3.4.0 and later) *Send with an app...* passes it on.
+- The file is read from the host at the moment of the download: a file
+  changed since is sent as it is then, one moved or removed is not found.
+- *Files* lists every link that works, with how often it was downloaded and
+  *Stop*. A link also ends with its time, with its host, and when whoever
+  made it is no longer an admin.
+- Keys, `.env` files and what else holds passwords by its name, and
+  Burrow's own data, get no link. A folder: compress it first.
+- After ten wrong passwords a link is closed for a quarter of an hour.
+- Whoever has the link has the file; a reverse proxy in front of Burrow may
+  keep the address in its own access log.
+
 A file only root may change but anyone may read opens read only, with
 *Edit with sudo*; a save refused for want of permission offers *Save with
 sudo* (the host's stored password is used, or asked in place). A change

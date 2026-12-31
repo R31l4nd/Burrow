@@ -1,0 +1,1 @@
+Een bestand delen met een link: wie hem heeft, downloadt dat ene bestand zonder in te loggen, thuis of via WireGuard. Kies hoelang hij werkt en, als je wilt, een wachtwoord. Bij Bestanden staan je links, met Stoppen ernaast. Vanuit de app stuur je de link door met een andere app.

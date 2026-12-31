@@ -98,6 +98,8 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
                         "asksItself" to true,
                         // phoneSetAllFiles(true) too (apps from 2.29.0).
                         "asksAllFiles" to true,
+                        // A link to a file, sent on with another app (apps from 3.4.0).
+                        "shareText" to true,
                         "phoneAllFiles" to AllFiles.available,
                         "widget" to true,
                     ),
@@ -500,6 +502,13 @@ class Bridge(private val activity: MainActivity, private val web: TermWebView, p
                     }
                     null
                 }
+            }
+
+            // Only the text, through Android's own chooser: the person picks who gets it.
+            "shareText" -> {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, p.getString("text").take(4000))
+                activity.startActivity(Intent.createChooser(send, null))
+                answer(Result.success(null))
             }
 
             // What was shared or opened is shown and read only once Burrow is
